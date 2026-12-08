@@ -85,7 +85,7 @@
    "fila_ok": 99,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.3
  },
  {
   "caso": "apretada",
@@ -129,7 +129,7 @@
    "fila_ok": 295,
    "tasa_fila": 1.0
   },
-  "segundos": 0.8
+  "segundos": 0.7
  },
  {
   "caso": "girada-90",
@@ -173,7 +173,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "girada-180",
@@ -217,7 +217,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "girada-270",
@@ -305,7 +305,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "recortada-y-girada",
@@ -437,7 +437,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "sin-coordenadas-80",
@@ -525,7 +525,7 @@
    "fila_ok": 128,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "borde-negro",
@@ -657,7 +657,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "clave-tenor",
@@ -701,7 +701,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.6
+  "segundos": 0.4
  },
  {
   "caso": "sib-clave-sol",
@@ -745,7 +745,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "cabezas-de-texto",
@@ -789,7 +789,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "cabezas-de-texto-sin-dx",
@@ -833,7 +833,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "anchos-rotos",
@@ -877,7 +877,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "anchos-rotos-sin-cabezas",
@@ -1101,7 +1101,7 @@
    "fila_ok": 64,
    "tasa_fila": 1.0
   },
-  "segundos": 1.1
+  "segundos": 1.0
  },
  {
   "caso": "escaneo-derecho",
@@ -1145,7 +1145,7 @@
    "fila_ok": 64,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.3
  },
  {
   "caso": "pentagrama-extra",
@@ -1233,7 +1233,7 @@
    "fila_ok": 82,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.3
  },
  {
   "caso": "escala-declarada-8",
@@ -1277,7 +1277,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.6
+  "segundos": 0.5
  },
  {
   "caso": "omr-mal-escalado",
@@ -1367,7 +1367,7 @@
    "fila_ok": 391,
    "tasa_fila": 0.9974
   },
-  "segundos": 0.9
+  "segundos": 0.8
  },
  {
   "caso": "letra-cantada",
@@ -1411,7 +1411,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "silencios-y-extra",

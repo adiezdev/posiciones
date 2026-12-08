@@ -22,7 +22,7 @@ from typing import Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
 import bisect
-from collections import Counter
+from collections import Counter, OrderedDict
 
 from posiciones import Nota, elegir_posiciones
 
@@ -1321,18 +1321,12 @@ def _candidatos_pentagramas(pdf: Path, indice: int, alto_pt: float,
 
     try:
         import numpy as np
-        import pypdfium2 as pdfium
     except ImportError:
         return None
 
-    try:
-        doc = pdfium.PdfDocument(str(pdf))
-        imagen = doc[indice].render(scale=dpi / 72.0).to_pil().convert("L")
-        doc.close()
-    except Exception:  # noqa: BLE001
+    a = _pagina_gris(pdf, indice, dpi)
+    if a is None:
         return None
-
-    a = np.asarray(imagen)
     alto_px, ancho_px = a.shape
     px_por_pt = alto_px / alto_pt
     umbral = umbral_tinta(a)
@@ -1398,13 +1392,31 @@ def detectar_pentagramas(pdf: Path, indice: int, alto_pt: float,
     return hallado
 
 
+# Páginas ya renderizadas. Pentagramas, cabezas, fantasmas y fila de
+# números miran la misma imagen: renderizarla cada uno por su cuenta era el
+# grueso del tiempo. Pocas entradas, porque cada una son megas.
+_CACHE_GRIS: "OrderedDict[tuple, object]" = OrderedDict()
+_CACHE_GRIS_MAX = 8
+
+
 def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
-    """La página tal como se ve, en gris (uint8). None si no se renderiza."""
+    """
+    La página tal como se ve, en gris (uint8, solo lectura). None si no se
+    renderiza. Se guarda en caché: no modificar el array devuelto.
+    """
     try:
         import numpy as np
         import pypdfium2 as pdfium
     except ImportError:
         return None
+    try:
+        mtime = Path(pdf).stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    clave = (str(pdf), mtime, indice, dpi)
+    if clave in _CACHE_GRIS:
+        _CACHE_GRIS.move_to_end(clave)
+        return _CACHE_GRIS[clave]
     try:
         doc = pdfium.PdfDocument(str(pdf))
         try:
@@ -1413,7 +1425,18 @@ def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
             doc.close()
     except Exception:  # noqa: BLE001
         return None
-    return np.asarray(imagen)
+    a = np.asarray(imagen)
+    a.flags.writeable = False
+    _CACHE_GRIS[clave] = a
+    while len(_CACHE_GRIS) > _CACHE_GRIS_MAX:
+        _CACHE_GRIS.popitem(last=False)
+    return a
+
+
+def limpiar_cache_paginas() -> None:
+    """Suelta las páginas renderizadas y lo medido en ellas (fin de trabajo)."""
+    _CACHE_GRIS.clear()
+    _CACHE_PENT.clear()
 
 
 # La fila de números: cuánto se separa del pentagrama como mínimo, cuánto
@@ -2082,11 +2105,9 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
                                         esperados=len(en_pagina))
             if len(pent) != len(en_pagina):
                 continue    # sin medición fiable no inventamos nada
-            try:
-                img = doc[pagina].render(scale=150 / 72).to_pil().convert("L")
-            except Exception:  # noqa: BLE001
+            a = _pagina_gris(pdf, pagina, 150)
+            if a is None:
                 continue
-            a = np.asarray(img)
             escala_x = a.shape[1] / ancho_pt
             escala_y = a.shape[0] / alto_pt
             fx = ancho_pt / ancho_pagina
@@ -2606,19 +2627,11 @@ def _cabezas_imagen(pdf: Path, indice: int, bandas: List[tuple],
     """
     try:
         import numpy as np
-        import pypdfium2 as pdfium
     except ImportError:
         return {}
-    try:
-        doc = pdfium.PdfDocument(str(pdf))
-        try:
-            imagen = doc[indice].render(scale=dpi / 72.0).to_pil().convert("L")
-        finally:
-            doc.close()
-    except Exception:  # noqa: BLE001
+    a = _pagina_gris(pdf, indice, dpi)
+    if a is None:
         return {}
-
-    a = np.asarray(imagen)
     escala_x = a.shape[1] / ancho_pt
     escala_y = a.shape[0] / alto_pt
     salida: Dict[int, List[Tuple[float, float]]] = {}

@@ -122,9 +122,45 @@ def test_hueco_minimo_va_al_medio():
     assert y == 103.0, y
 
 
+def test_una_pagina_se_renderiza_una_vez(monkeypatch, tmp_path):
+    import pypdfium2 as pdfium
+
+    import partitura
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from sintetico import Caso
+
+    rutas = Caso(paginas=1).generar(tmp_path)
+    rutas["omr"].unlink()          # sin .omr: la vía que más mira la imagen
+    S.limpiar_cache_paginas()
+    llamadas = []
+    original = pdfium.PdfPage.render
+
+    def contando(self, *a, **k):
+        llamadas.append(1)
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(pdfium.PdfPage, "render", contando)
+    plano = S.preparar(partitura.cargar(rutas["musicxml"]), pdf=rutas["pdf"])
+    S.estampar(rutas["pdf"], tmp_path / "s.pdf", plano)
+    assert len(llamadas) == 1, len(llamadas)
+
+
+def test_limpiar_cache_suelta_las_paginas(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from sintetico import Caso
+
+    rutas = Caso(paginas=1).generar(tmp_path)
+    S._pagina_gris(rutas["pdf"], 0)
+    S.detectar_todos_pentagramas(rutas["pdf"], 0, 842.0)
+    S.limpiar_cache_paginas()
+    assert not S._CACHE_GRIS and not S._CACHE_PENT
+
+
 def main() -> None:
     for nombre, f in list(globals().items()):
         if nombre.startswith("test_") and callable(f):
+            if f.__code__.co_argcount:
+                continue      # necesitan pytest (monkeypatch, tmp_path)
             f()
             print("ok  ", nombre)
 
