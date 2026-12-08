@@ -764,6 +764,27 @@ def _validar_hoja(hoja: dict, anterior: dict) -> dict:
     return {"version": anterior.get("version", 1), "paginas": salida}
 
 
+@app.get("/api/trabajos/{tid}/reconocimiento")
+def reconocimiento(tid: str):
+    """
+    Lo que leyó Audiveris (MusicXML y .omr) con el PDF original, en un ZIP.
+
+    Para averiguar por qué una nota salió sin número hay que poder repetir
+    el estampado en otra máquina, y para eso hace falta exactamente esto.
+    """
+    datos = _leer(tid)
+    tmp = Path(tempfile.mkdtemp(prefix="reco-"))
+    nombre = datos.get("titulo") or Path(datos.get("nombre", "partitura")).stem
+    destino = tmp / f"{_sanear(nombre)} (reconocimiento).zip"
+    if not trabajos.paquete_reconocimiento(_dir(tid), destino):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise HTTPException(
+            404, "De este trabajo no queda el reconocimiento de Audiveris.")
+    return FileResponse(destino, filename=destino.name,
+                        media_type="application/zip",
+                        background=_borrar_luego(tmp))
+
+
 @app.get("/api/trabajos/{tid}/diagnostico")
 def diagnostico(tid: str):
     """

@@ -166,3 +166,34 @@ def parametros(t: dict) -> dict:
         "lectura": t.get("lectura", "auto"),
         "rescatar": bool(t.get("rescatar", False)),
     }
+
+
+def paquete_reconocimiento(carpeta_trabajo: Path, destino: Path) -> bool:
+    """
+    Un ZIP con lo que leyó Audiveris (los .mxl/.xml y el .omr de `export/`)
+    y el PDF original del trabajo. Es lo que hace falta para reproducir en
+    otra máquina por qué una nota salió sin número. False, sin crear nada,
+    si el trabajo no tiene reconocimiento.
+    """
+    import zipfile
+
+    export = carpeta_trabajo / "export"
+    leidos = sorted(p for p in export.rglob("*")
+                    if p.is_file() and p.suffix.lower() in (".mxl", ".xml", ".omr")
+                    ) if export.is_dir() else []
+    if not leidos:
+        return False
+    original = None
+    try:
+        datos = json.loads((carpeta_trabajo / "estado.json").read_text(encoding="utf-8"))
+        nombre = datos.get("archivo")
+        if nombre and (carpeta_trabajo / nombre).is_file():
+            original = carpeta_trabajo / nombre
+    except (OSError, ValueError):
+        pass
+    with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
+        if original is not None:
+            z.write(original, arcname=original.name)
+        for p in leidos:
+            z.write(p, arcname=str(p.relative_to(carpeta_trabajo)))
+    return True

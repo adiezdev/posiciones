@@ -77,6 +77,10 @@ def main() -> None:
                 ["pruebas/test_rescate_corto.py"]):
         fallos.append("test_rescate_corto")
 
+    if not paso("el reconocimiento de un trabajo se puede descargar",
+                ["pruebas/test_reconocimiento.py"]):
+        fallos.append("test_reconocimiento")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")
