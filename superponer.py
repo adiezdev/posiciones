@@ -2350,17 +2350,23 @@ def _cuerpo_por_sistema(marcas: List[Marca], espacio: float) -> float:
     return min(max(cuerpo, CUERPO_MIN * espacio), CUERPO_MAX * espacio)
 
 
-def _pentagramas_fiables(pentagramas, esperados: int, ancho_pt: float,
-                         alto_pt: float):
+def _pentagramas_fiables(pentagramas, hallados_imagen, ancho_pt: float,
+                         alto_pt: float, espacio: float):
     """
     Acepta los pentagramas del .omr solo si cuadran con esta página.
 
     El formato del .omr no está documentado y puede cambiar de versión. Si
-    lo leído no encaja —otro número de sistemas, coordenadas fuera del
-    papel, pentagramas que se cruzan— se descarta entero y se mide la
-    imagen como siempre. Más vale el camino lento que uno rápido y falso.
+    lo leído no encaja —coordenadas fuera del papel, pentagramas que se
+    cruzan— se descarta entero y se mide la imagen como siempre.
+
+    Y aunque encaje en el papel, puede venir mal escalado: en una partitura
+    real la escala píxel→punto salía un 6 % corta y los pentagramas del .omr
+    caían hasta 11 espacios por encima de los de verdad. Por eso, si la
+    imagen tiene pentagramas, se emparejan los dos y se rechaza el .omr si
+    la escala no es 1 o si alguno se separa más de medio espacio. Que tenga
+    menos pentagramas que la imagen está bien: Audiveris se salta alguno.
     """
-    if not pentagramas or len(pentagramas) != esperados:
+    if not pentagramas:
         return None
     margen = 0.02 * max(ancho_pt, alto_pt)
     anterior = None
@@ -2372,6 +2378,16 @@ def _pentagramas_fiables(pentagramas, esperados: int, ancho_pt: float,
         if anterior is not None and sup < anterior:
             return None    # se solapan: no son sistemas consecutivos
         anterior = inf
+    if hallados_imagen and len(hallados_imagen) >= 2 and len(pentagramas) >= 2:
+        r = _emparejar_sistemas([p[0] for p in pentagramas], hallados_imagen)
+        if r is None:
+            return None
+        asign, a, b = r
+        if abs(a - 1.0) > 0.02:
+            return None
+        if any(j is not None and abs(hallados_imagen[j][0] - p[0]) > 0.5 * espacio
+               for p, j in zip(pentagramas, asign)):
+            return None
     return list(pentagramas)
 
 
@@ -2612,28 +2628,42 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
             # Lo que Audiveris ya midió manda sobre lo que podamos sacar de
             # la imagen: es la misma información sin el riesgo de no acertar
             # el número de sistemas y caer a modo degradado.
-            pentagramas = _pentagramas_fiables(
-                (plano.pentagramas_omr or {}).get(indice),
-                len(en_pagina), ancho_pt, alto_pt)
+            # Todos los pentagramas dibujados, los lea Audiveris o no.
+            todos = detectar_todos_pentagramas(pdf_original, indice, alto_pt)
+            omr_pag = (plano.pentagramas_omr or {}).get(indice)
+            espacio_omr = (sorted(t[1] - t[0] for t in omr_pag)[len(omr_pag) // 2]
+                           / 4.0 if omr_pag else 0.0)
+            pentagramas = _pentagramas_fiables(omr_pag, todos, ancho_pt,
+                                               alto_pt, espacio_omr)
+            # Si el .omr no cuadra con la imagen, tampoco sus cabezas: están
+            # medidas con la misma escala equivocada.
+            omr_rechazado = bool(omr_pag) and not pentagramas
             origen_pent = "omr" if pentagramas else "imagen"
             if not pentagramas:
                 pentagramas = detectar_pentagramas(pdf_original, indice,
                                                    alto_pt,
                                                    esperados=len(en_pagina))
-            # Todos los pentagramas dibujados, los lea Audiveris o no. Si hay
-            # más que sistemas, un subconjunto del tamaño exacto es pura
-            # casualidad; y si no cuadra, antes se caía a la escala
-            # declarada. En los dos casos se empareja por posición.
-            todos = detectar_todos_pentagramas(pdf_original, indice, alto_pt)
-            if origen_pent != "omr" and (len(pentagramas) != len(en_pagina)
-                                         or len(todos) > len(en_pagina)):
+            # Si hay más pentagramas que sistemas, un subconjunto del tamaño
+            # exacto es pura casualidad; y si no cuadra, antes se caía a la
+            # escala declarada. En los dos casos se empareja: con los del
+            # .omr si son buenos, con los de la imagen si no.
+            base_emparejar = pentagramas if origen_pent == "omr" else todos
+            if len(pentagramas) != len(en_pagina) or (
+                    origen_pent != "omr" and len(todos) > len(en_pagina)):
                 emparejados = _pentagramas_emparejados(
-                    todos, en_pagina, plano.y_sistemas, fy,
+                    base_emparejar, en_pagina, plano.y_sistemas, fy,
                     _afinidad_pagina(pdf_original, indice, giro, ancho_pt,
-                                     alto_pt, todos, en_pagina, marcas, fx))
+                                     alto_pt, base_emparejar, en_pagina,
+                                     marcas, fx))
                 if emparejados:
                     pentagramas = emparejados
-                    origen_pent = "emparejado"
+                    if origen_pent != "omr":
+                        origen_pent = "emparejado"
+                elif origen_pent == "omr":
+                    pentagramas = detectar_pentagramas(
+                        pdf_original, indice, alto_pt,
+                        esperados=len(en_pagina))
+                    origen_pent = "imagen"
 
             if ficha is not None:
                 ficha.update({
@@ -2690,7 +2720,8 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
 
             # Cabezas de nota por sistema. Las del .omr son exactas; si no,
             # las que se reconocen por su glifo de texto.
-            cabezas_pag = (plano.cabezas_omr or {}).get(indice)
+            cabezas_pag = (None if omr_rechazado
+                           else (plano.cabezas_omr or {}).get(indice))
             origen_cabezas = "omr"
             if not cabezas_pag and cabeceas:
                 cabezas_pag = cabeceas

@@ -98,6 +98,29 @@ def test_pagina_sin_pentagramas_no_revienta_y_no_empareja():
                                       {0: 100.0, 1: 200.0}, 1.0) == []
 
 
+def test_omr_mal_escalado_se_rechaza():
+    img = pent([74, 132, 189, 247])
+    omr = pent([v * 1.064 + 5 for v in [74, 132, 189, 247]])
+    assert S._pentagramas_fiables(omr, img, 596, 842, 4.2) is None
+
+
+def test_omr_bueno_se_acepta():
+    img = pent([74, 132, 189, 247])
+    assert S._pentagramas_fiables(img, img, 596, 842, 4.2) == img
+
+
+def test_omr_con_un_pentagrama_de_menos_se_acepta_si_cuadra():
+    # Audiveris se saltó el segundo: lo que sí trae está donde debe.
+    img = pent([74, 132, 189, 247])
+    omr = pent([74, 189, 247])
+    assert S._pentagramas_fiables(omr, img, 596, 842, 4.2) == omr
+
+
+def test_sin_imagen_se_fia_del_omr():
+    omr = pent([74, 132])
+    assert S._pentagramas_fiables(omr, [], 596, 842, 4.2) == omr
+
+
 def test_detectar_todos_encuentra_tambien_el_que_no_esta_en_el_musicxml():
     import json
     import tempfile
