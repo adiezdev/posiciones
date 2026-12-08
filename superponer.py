@@ -2518,7 +2518,17 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
                     # candidato de un blob de imagen o de un glifo. Antes
                     # esto solo se comprobaba para los blobs, y los glifos
                     # se colaban enteros.
-                    if any(abs(cx - rx) < 0.8 * espacio for rx in reposo):
+                    # Salvo que ahí esté dibujado el glifo de cabeza: un
+                    # silencio se dibuja con su propio glifo, así que una
+                    # cabeza en ese sitio es una nota que el OMR leyó como
+                    # silencio (1578: blancas leídas como corcheas de
+                    # silencio). El silencio es el error, no la cabeza.
+                    if any(abs(cx - rx) < 0.8 * espacio for rx in reposo) \
+                            and not any(
+                                run in forma
+                                and abs(gx - cx) <= 0.5 * espacio
+                                and abs(gy - cy) <= 0.5 * espacio
+                                for gx, gy, run in glifos):
                         continue    # hay un silencio ahí: no es una nota
                     # Para INVENTAR una nota no basta con el glifo: tiene
                     # que haber también tinta con forma de cabeza. Un "3"

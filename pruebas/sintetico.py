@@ -140,7 +140,8 @@ class Caso:
                  dpi_escaneo: int = 300, semilla: int = 7,
                  pentagrama_extra: int = -1, escala_declarada: float = 1.0,
                  omr_escala: float = 1.0, agudas: bool = False,
-                 letra: bool = False, sin_notas_sistema: int = -1):
+                 letra: bool = False, sin_notas_sistema: int = -1,
+                 como_silencio: bool = False):
         self.paginas = paginas
         self.sistemas = sistemas
         self.compases = compases
@@ -172,12 +173,16 @@ class Caso:
         #  - letra: una línea de texto bajo cada pentagrama, con letras del
         #    tamaño de una cabeza.
         #  - sin_notas_sistema: un sistema entero de silencios.
+        #  - como_silencio: la nota que el OMR no lee sale en el MusicXML
+        #    como un silencio más corto en su mismo sitio (1578: blancas
+        #    leídas como silencios de corchea).
         self.pentagrama_extra = pentagrama_extra
         self.escala_declarada = escala_declarada
         self.omr_escala = omr_escala
         self.agudas = agudas
         self.letra = letra
         self.sin_notas_sistema = sin_notas_sistema
+        self.como_silencio = como_silencio
         self.huecos = sistemas + (1 if 0 <= pentagrama_extra <= sistemas else 0)
 
         self.ancho_pagina = A4_ANCHO_MM / MM_POR_DECIMO
@@ -619,6 +624,13 @@ class Caso:
                         ET.SubElement(n, "voice").text = "1"
                     for nota in por_compas.get(numero - 1, []):
                         if not nota["leida"]:
+                            if self.como_silencio:
+                                atrs = {"default-x": "%.2f" % nota["dx"]}
+                                n = ET.SubElement(m, "note", **atrs)
+                                ET.SubElement(n, "rest")
+                                ET.SubElement(n, "duration").text = str(max(
+                                    1, int(round(nota["duracion"] * DIVISIONES)) // 2))
+                                ET.SubElement(n, "voice").text = "1"
                             continue
                         atrs = {}
                         if nota["con_dx"]:

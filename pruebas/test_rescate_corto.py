@@ -42,6 +42,19 @@ def test_compas_corto_rescata_la_nota_que_falta():
     assert len(rescatadas) >= 0.8 * faltan, (len(rescatadas), faltan)
 
 
+def test_nota_leida_como_silencio_se_rescata():
+    # 1578: Audiveris lee la blanca como un silencio de corchea en su mismo
+    # sitio. El veto de "ahí hay un silencio" no puede tumbar una cabeza
+    # dibujada con el glifo de cabeza.
+    plano, verdad = _plano(Caso(paginas=1, sistemas=3, sin_notas=0.12,
+                                cabezas_texto=True, como_silencio=True))
+    leidas = [m for m in plano.marcas if not m.estimada]
+    rescatadas = [m for m in plano.marcas if m.estimada]
+    faltan = len(verdad["notas"]) - len(leidas)
+    assert faltan > 0, "el caso tiene que perder notas"
+    assert len(rescatadas) >= 0.8 * faltan, (len(rescatadas), faltan)
+
+
 def test_sin_compases_cortos_no_se_inventa_nada():
     plano, _ = _plano(Caso(paginas=1, sistemas=3, cabezas_texto=True))
     assert not [m for m in plano.marcas if m.estimada]
