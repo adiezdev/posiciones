@@ -166,7 +166,7 @@ def test_un_numero_tapado_puede_pasar_del_tope_si_no_cabe():
     xs = [100.0, 150.0, 200.0]
     fila = S._fila_libre(a, 1.0, xs, 100, 140, ESP, CUERPO)
     ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 140, ESP, CUERPO,
-                            limite_duro=180)
+                            limite_duro=180, cabezas=[(200.0, 120.0)])
     assert ys[0] == ys[1] == fila <= 140, ys
     assert ys[2] - ALTO_CIFRA - 0.3 * ESP >= 142 and ys[2] <= 180, ys
 
@@ -182,9 +182,22 @@ def test_sin_sitio_libre_busca_la_menor_tinta_tambien_pasado_el_tope():
     xs = [100.0, 150.0, 200.0]
     fila = S._fila_libre(a, 1.0, xs, 100, 125, ESP, CUERPO)
     ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 125, ESP, CUERPO,
-                            limite_duro=160)
+                            limite_duro=160, cabezas=[(200.0, 111.0)])
     assert ys[0] == ys[1] == fila, ys
     assert ys[2] - ALTO_CIFRA >= 126, ys     # no toca la cabeza
+
+
+def test_un_matiz_o_una_casilla_no_hacen_bajar_el_numero_del_tope():
+    # Mediterrània: una "p", un "mf" o la casilla "C" del sistema de abajo
+    # tapaban un número, y ese número se iba junto al pentagrama siguiente,
+    # donde parecía de otro sistema. Solo una cabeza de nota lo justifica.
+    a = blanca()
+    a[104:142, 194:207] = 0       # la casilla, en toda la mitad de arriba
+    xs = [100.0, 150.0, 200.0]
+    fila = S._fila_libre(a, 1.0, xs, 100, 140, ESP, CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 140, ESP, CUERPO,
+                            limite_duro=180, cabezas=[(150.0, 300.0)])
+    assert ys[2] <= 140, ys
 
 
 def test_una_pagina_se_renderiza_una_vez(monkeypatch, tmp_path):

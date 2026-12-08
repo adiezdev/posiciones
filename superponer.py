@@ -1581,7 +1581,9 @@ def _fila_libre(a, px_por_pt: float, xs: List[float], inf: float,
 def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
                      inf: float, limite: float, espacio: float,
                      cuerpo: float,
-                     limite_duro: Optional[float] = None) -> List[float]:
+                     limite_duro: Optional[float] = None,
+                     cabezas: Optional[List[Tuple[float, float]]] = None
+                     ) -> List[float]:
     """
     Línea base de cada número del sistema.
 
@@ -1591,8 +1593,10 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     esos, bajan o suben a su hueco libre más cercano dentro del hueco
     entre pentagramas, como haría un copista. Si dentro de `limite` (el
     tope de la fila) no hay sitio libre para uno, puede bajar hasta
-    `limite_duro` (el pentagrama siguiente): un número suelto más abajo se
-    entiende; uno encima de una cabeza, no.
+    `limite_duro` (el pentagrama siguiente), pero solo si lo que le tapa es
+    una nota: hay una de `cabezas` (x, y de la página) en su columna dentro
+    del tope. Un número suelto más abajo se entiende; uno encima de una
+    cabeza, no. Un matiz o una casilla de ensayo no justifican alejarlo.
     """
     if not xs:
         return []
@@ -1612,10 +1616,17 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
                  if b > tope + 1e-9]
     tintas_extra = [_tinta_en(a, px_por_pt, ventanas, b, alto, margen)
                     for b in extra]
+    medio = ANCHO_CIFRA * cuerpo / 2.0 + 0.65 * espacio
+
+    def nota_debajo(i: int) -> bool:
+        return any(abs(hx - xs[i]) <= medio and inf < hy <= limite
+                   for hx, hy in (cabezas or []))
+
     for i in chocan:
         libres = [(abs(b - fila), b) for b, t in zip(bases, tintas)
                   if t[i] < FILA_TINTA_MAX]
-        if not libres:
+        escapa = nota_debajo(i)
+        if not libres and escapa:
             libres = [(abs(b - fila), b) for b, t in zip(extra, tintas_extra)
                       if t[i] < FILA_TINTA_MAX]
         if libres:
@@ -1623,8 +1634,9 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
             continue
         # Sin hueco limpio (las adicionales de una nota aguda cruzan todo el
         # hueco): mejor pisar una línea fina que tapar la cabeza.
-        opciones = [(round(t[i], 3), abs(b - fila), b)
-                    for b, t in zip(bases + extra, tintas + tintas_extra)]
+        todas = (list(zip(bases + extra, tintas + tintas_extra)) if escapa
+                 else list(zip(bases, tintas)))
+        opciones = [(round(t[i], 3), abs(b - fila), b) for b, t in todas]
         if opciones and min(opciones)[0] < en_fila[i]:
             salida[i] = min(opciones)[2]
     return salida
@@ -3191,7 +3203,8 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                                                  limite, espacio, cuerpo_s)
                         ys = _alturas_numeros(gris, px_por_pt, xs, alturas[s],
                                               inf, limite, espacio, cuerpo_s,
-                                              limite_duro=duro)
+                                              limite_duro=duro,
+                                              cabezas=cabezas_pag)
                         suyas = [m for m, _x, _c in colocadas if m.sistema == s]
                         for m, y in zip(suyas, ys):
                             y_numero[id(m)] = y
