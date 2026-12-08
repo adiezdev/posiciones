@@ -51,6 +51,23 @@ def test_comparar_acepta_numero_bajo_su_pentagrama():
     assert r["fila_ok"] == 1 and r["tasa_fila"] == 1.0, r
 
 
+def test_comparar_rechaza_numero_en_la_mitad_de_abajo_del_hueco():
+    # Debajo de su pentagrama y sin pisar nada, pero más cerca del sistema
+    # siguiente que del suyo: quien lee lo atribuye al de abajo.
+    r = depurar.comparar(_analisis(y=152.0), _verdad())
+    assert r["fila_ok"] == 0, r
+
+
+def test_comparar_acepta_un_numero_suelto_abajo_si_la_fila_va_arriba():
+    v = _verdad()
+    an = {"paginas": [{"pagina": 0, "notas": [
+        {"estado": "puesta", "sistema": 0, "x": 100.0 + 20 * k, "y": y,
+         "texto": "1", "cuerpo": 7.0}
+        for k, y in enumerate([132.0, 132.0, 152.0, 132.0])]}]}
+    r = depurar.comparar(an, v)
+    assert r["fila_ok"] == 4, r
+
+
 def test_comparar_rechaza_numero_que_pisa_una_cabeza():
     v = _verdad()
     # Una nota aguda del sistema 1 metida en el hueco, justo donde va el número.

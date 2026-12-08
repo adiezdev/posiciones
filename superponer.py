@@ -1518,6 +1518,31 @@ def _bases_posibles(inf: float, limite: float, espacio: float,
     return salida
 
 
+# Hasta dónde del hueco hacia el pentagrama siguiente puede bajar la fila.
+# Más allá, quien lee atribuye los números al sistema de abajo.
+FILA_HUECO_MAX = 0.5
+
+
+def _tope_fila(inf: float, siguiente: Optional[float], huecos: List[float],
+               borde: float, espacio: float) -> float:
+    """
+    El límite inferior de la fila de números de un sistema, en puntos.
+
+    La mitad del hueco hasta el pentagrama siguiente. Antes era el
+    pentagrama siguiente entero, y con matices, reguladores y casillas bajo
+    el pentagrama la fila bajaba hasta rozar el sistema de abajo. El último
+    de la página no tiene pentagrama debajo: se usa el hueco típico de la
+    página (no el borde de la hoja, que dejaba los números bajo el pie).
+    """
+    if siguiente is not None:
+        return inf + FILA_HUECO_MAX * (siguiente - inf)
+    margen = borde - 0.5 * espacio
+    if huecos:
+        tipico = sorted(huecos)[len(huecos) // 2]
+        return min(inf + FILA_HUECO_MAX * tipico, margen)
+    return min(inf + 8.0 * espacio, margen)
+
+
 def _fila_libre(a, px_por_pt: float, xs: List[float], inf: float,
                 limite: float, espacio: float, cuerpo: float) -> float:
     """
@@ -1555,7 +1580,8 @@ def _fila_libre(a, px_por_pt: float, xs: List[float], inf: float,
 
 def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
                      inf: float, limite: float, espacio: float,
-                     cuerpo: float) -> List[float]:
+                     cuerpo: float,
+                     limite_duro: Optional[float] = None) -> List[float]:
     """
     Línea base de cada número del sistema.
 
@@ -1563,7 +1589,10 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     apretada las notas agudas del sistema de abajo suben hasta casi tocar
     este, y no hay fila común que las libre todas; esos números, y solo
     esos, bajan o suben a su hueco libre más cercano dentro del hueco
-    entre pentagramas, como haría un copista.
+    entre pentagramas, como haría un copista. Si dentro de `limite` (el
+    tope de la fila) no hay sitio libre para uno, puede bajar hasta
+    `limite_duro` (el pentagrama siguiente): un número suelto más abajo se
+    entiende; uno encima de una cabeza, no.
     """
     if not xs:
         return []
@@ -1576,16 +1605,26 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
         return salida
     bases = _bases_posibles(inf, limite, espacio, cuerpo)
     tintas = [_tinta_en(a, px_por_pt, ventanas, b, alto, margen) for b in bases]
+    extra: List[float] = []
+    if limite_duro is not None and limite_duro > limite:
+        tope = bases[-1] if bases else limite
+        extra = [b for b in _bases_posibles(inf, limite_duro, espacio, cuerpo)
+                 if b > tope + 1e-9]
+    tintas_extra = [_tinta_en(a, px_por_pt, ventanas, b, alto, margen)
+                    for b in extra]
     for i in chocan:
         libres = [(abs(b - fila), b) for b, t in zip(bases, tintas)
                   if t[i] < FILA_TINTA_MAX]
+        if not libres:
+            libres = [(abs(b - fila), b) for b, t in zip(extra, tintas_extra)
+                      if t[i] < FILA_TINTA_MAX]
         if libres:
             salida[i] = min(libres)[1]
             continue
         # Sin hueco limpio (las adicionales de una nota aguda cruzan todo el
         # hueco): mejor pisar una línea fina que tapar la cabeza.
         opciones = [(round(t[i], 3), abs(b - fila), b)
-                    for b, t in zip(bases, tintas)]
+                    for b, t in zip(bases + extra, tintas + tintas_extra)]
         if opciones and min(opciones)[0] < en_fila[i]:
             salida[i] = min(opciones)[2]
     return salida
@@ -3132,19 +3171,27 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                 if gris is not None:
                     px_por_pt = gris.shape[0] / alto_pt
                     debajo = [t[0] for t in list(todos) + list(banda_pent.values())]
+                    siguientes = {
+                        s: min((y for y in debajo
+                                if y > b[1] + 0.5 * (b[1] - b[0])), default=None)
+                        for s, b in banda_pent.items()}
+                    huecos = [sig - banda_pent[s][1]
+                              for s, sig in siguientes.items() if sig is not None]
                     for s, banda in banda_pent.items():
                         xs = [x for m, x, _ in colocadas if m.sistema == s]
                         if not xs:
                             continue
-                        sup, inf = banda[0], banda[1]
-                        limite = min((y for y in debajo
-                                      if y > inf + 0.5 * (inf - sup)),
-                                     default=alto_pt - 0.5 * espacio)
+                        inf = banda[1]
+                        limite = _tope_fila(inf, siguientes[s], huecos,
+                                            alto_pt, espacio)
+                        duro = (siguientes[s] if siguientes[s] is not None
+                                else alto_pt - 0.5 * espacio)
                         cuerpo_s = cuerpos.get(s, espacio * tamano_relativo)
                         alturas[s] = _fila_libre(gris, px_por_pt, xs, inf,
                                                  limite, espacio, cuerpo_s)
                         ys = _alturas_numeros(gris, px_por_pt, xs, alturas[s],
-                                              inf, limite, espacio, cuerpo_s)
+                                              inf, limite, espacio, cuerpo_s,
+                                              limite_duro=duro)
                         suyas = [m for m, _x, _c in colocadas if m.sistema == s]
                         for m, y in zip(suyas, ys):
                             y_numero[id(m)] = y

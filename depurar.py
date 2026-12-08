@@ -242,6 +242,15 @@ def _filas(puestas: Dict[int, List[dict]], verdad: dict,
         sups = sorted(p["sup_pt"] for p in pentas + ajenos
                       if p["pagina"] == pagina)
         suyas = [c for c in cabezas if c["pagina"] == pagina]
+        # La fila de cada sistema (la mediana de sus números) tiene que ir
+        # más cerca de su pentagrama que del siguiente: si no, se lee como
+        # del sistema de abajo. Un número suelto que baja para no tapar una
+        # nota aguda no cambia eso.
+        por_sistema: Dict[int, List[float]] = {}
+        for n in numeros:
+            if "y" in n:
+                por_sistema.setdefault(n["sistema"], []).append(n["y"])
+        fila_de = {s: sorted(v)[len(v) // 2] for s, v in por_sistema.items()}
         for n in numeros:
             if "y" not in n:
                 continue
@@ -252,6 +261,9 @@ def _filas(puestas: Dict[int, List[dict]], verdad: dict,
             y = n["y"]
             siguiente = min((s for s in sups if s > pent["inf_pt"]),
                             default=alto)
+            if siguiente < alto and fila_de[n["sistema"]] > (
+                    pent["inf_pt"] + 0.5 * (siguiente - pent["inf_pt"])):
+                continue
             if not (pent["inf_pt"] + 0.8 * espacio < y
                     < siguiente - 0.3 * espacio):
                 continue

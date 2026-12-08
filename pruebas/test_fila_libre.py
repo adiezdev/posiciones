@@ -122,6 +122,71 @@ def test_hueco_minimo_va_al_medio():
     assert y == 103.0, y
 
 
+def test_tope_en_la_mitad_del_hueco():
+    # Con matices, reguladores y casillas bajo el pentagrama, la fila bajaba
+    # hasta rozar el sistema siguiente y parecía suya (Mediterrània, real).
+    assert S._tope_fila(inf=100, siguiente=180, huecos=[80], borde=800,
+                        espacio=ESP) == 140
+
+
+def test_tope_del_ultimo_sistema_con_el_hueco_de_la_pagina():
+    # Sin pentagrama debajo, el tope no es el borde de la hoja: los números
+    # acababan bajo el pie de página.
+    assert S._tope_fila(inf=500, siguiente=None, huecos=[80, 90, 80],
+                        borde=800, espacio=ESP) == 540
+
+
+def test_tope_del_ultimo_sistema_respeta_el_borde():
+    assert S._tope_fila(inf=780, siguiente=None, huecos=[80], borde=800,
+                        espacio=ESP) == 800 - 0.5 * ESP
+
+
+def test_tope_de_un_sistema_solo_en_la_pagina():
+    assert S._tope_fila(inf=100, siguiente=None, huecos=[], borde=800,
+                        espacio=ESP) == 100 + 8 * ESP
+
+
+def test_con_el_tope_la_fila_no_baja_a_la_mitad_de_abajo():
+    a = blanca()
+    a[106:140, 95:105] = 0        # un matiz largo bajo el primer número
+    tope = S._tope_fila(inf=100, siguiente=180, huecos=[80], borde=800,
+                        espacio=ESP)
+    xs = [100.0, 150.0, 200.0]
+    fila = S._fila_libre(a, 1.0, xs, 100, tope, ESP, CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, 100, tope, ESP, CUERPO)
+    assert max(ys) <= 140, ys
+    assert ys[1] == ys[2] == fila < 120, ys
+
+
+def test_un_numero_tapado_puede_pasar_del_tope_si_no_cabe():
+    # Una nota aguda del sistema de abajo ocupa toda la mitad de arriba en
+    # su columna: mejor bajar ese número suelto que taparle la cabeza.
+    a = blanca()
+    a[104:142, 196:205] = 0
+    xs = [100.0, 150.0, 200.0]
+    fila = S._fila_libre(a, 1.0, xs, 100, 140, ESP, CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 140, ESP, CUERPO,
+                            limite_duro=180)
+    assert ys[0] == ys[1] == fila <= 140, ys
+    assert ys[2] - ALTO_CIFRA - 0.3 * ESP >= 142 and ys[2] <= 180, ys
+
+
+def test_sin_sitio_libre_busca_la_menor_tinta_tambien_pasado_el_tope():
+    # Nota aguda con adicionales hasta su pentagrama y la cabeza justo en
+    # la zona del tope: en ninguna base queda limpio, pero bajo la cabeza
+    # solo hay líneas finas.
+    a = blanca()
+    for y in range(110, 160, 5):
+        a[y, 190:211] = 0
+    a[108:126, 195:206] = 0       # la cabeza (y su plica) ocupa el tope
+    xs = [100.0, 150.0, 200.0]
+    fila = S._fila_libre(a, 1.0, xs, 100, 125, ESP, CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 125, ESP, CUERPO,
+                            limite_duro=160)
+    assert ys[0] == ys[1] == fila, ys
+    assert ys[2] - ALTO_CIFRA >= 126, ys     # no toca la cabeza
+
+
 def test_una_pagina_se_renderiza_una_vez(monkeypatch, tmp_path):
     import pypdfium2 as pdfium
 

@@ -41,7 +41,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "una-pagina",
@@ -173,7 +173,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "girada-180",
@@ -217,7 +217,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "girada-270",
@@ -393,7 +393,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.4
  },
  {
   "caso": "sin-coordenadas-50",
@@ -437,7 +437,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "sin-coordenadas-80",
@@ -569,7 +569,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.6
+  "segundos": 0.5
  },
  {
   "caso": "borde-negro-con-omr",
@@ -966,7 +966,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "notas-perdidas",
@@ -1411,7 +1411,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "silencios-y-extra",
