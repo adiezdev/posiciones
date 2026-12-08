@@ -69,6 +69,10 @@ def main() -> None:
                 ["pruebas/test_fila_libre.py"]):
         fallos.append("test_fila_libre")
 
+    if not paso("la fuente de las cabezas cuadra con el pentagrama",
+                ["pruebas/test_cabezas_fuente.py"]):
+        fallos.append("test_cabezas_fuente")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")

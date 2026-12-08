@@ -1588,7 +1588,8 @@ def _afinidad_pagina(pdf: Path, indice: int, giro: int, ancho_pt: float,
     altos = sorted(t[1] - t[0] for t in todos)
     espacio = altos[len(altos) // 2] / 4.0
     por_pent: List[List[float]] = [[] for _ in todos]
-    glifos = _cabezas_texto(pdf, indice, giro, ancho_pt, alto_pt, espacio)
+    glifos = _cabezas_texto(pdf, indice, giro, ancho_pt, alto_pt, espacio,
+                            bandas=[(t[0], t[1]) for t in todos])
     if glifos:
         for hx, hy in glifos:
             # Al pentagrama más cercano en vertical, si no está lejísimos.
@@ -1842,8 +1843,53 @@ def _texto_pagina(lector, pagina: int, alto_pt: float,
     return salida
 
 
+def _fuente_de_cabezas(por_fuente: Dict[str, List[Tuple[float, float]]],
+                       bandas: List[Tuple[float, float]],
+                       espacio: float) -> Optional[str]:
+    """
+    La fuente cuyos glifos caen en pasos de medio espacio de un pentagrama.
+
+    Elegir por mayoría fallaba con letra cantada: hay más sílabas que
+    cabezas. Las cabezas, en cambio, se sientan en líneas o espacios
+    (`(inf - y)` es múltiplo de medio espacio) y cerca de su pentagrama; la
+    letra no. Solo opinan las fuentes con al menos 12 glifos; None si
+    ninguna llega.
+    """
+    if espacio <= 0:
+        return None
+    medio = espacio / 2.0
+    mejor, puntos_mejor = None, -1
+    for fuente, puntos in por_fuente.items():
+        if len(puntos) < 12:
+            continue
+        cuadran = 0
+        for _x, y in puntos:
+            for sup, inf in bandas:
+                if sup - 4 * espacio <= y <= inf + 4 * espacio:
+                    r = (inf - y) / medio
+                    if abs(r - round(r)) <= 0.2:
+                        cuadran += 1
+                    break
+        if cuadran > puntos_mejor:
+            mejor, puntos_mejor = fuente, cuadran
+    return mejor
+
+
+def _a_vista(cxu: float, cyu: float, giro: int, ancho_u: float,
+             alto_u: float) -> Tuple[float, float]:
+    """Un punto del espacio de usuario de pdfium (y hacia arriba) a la vista."""
+    if giro == 90:
+        return cyu, cxu
+    if giro == 270:
+        return ancho_u - cyu, alto_u - cxu
+    if giro == 180:
+        return ancho_u - cxu, cyu
+    return cxu, alto_u - cyu
+
+
 def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
-                   alto_pt: float, espacio: float
+                   alto_pt: float, espacio: float,
+                   bandas: Optional[List[Tuple[float, float]]] = None
                    ) -> Optional[List[Tuple[float, float]]]:
     """
     Centros de las cabezas de nota de la página, en coordenadas de la vista
@@ -1853,7 +1899,9 @@ def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
     menos cuadrado. No miramos el nombre ni el carácter: así vale para
     cualquier fuente (Opus, Anastasia, Sibelius) y cualquier orientación, y no
     se cuelan silencios, claves ni cifras (altos y estrechos todos ellos).
-    Nos quedamos con la fuente que más glifos así acumula, que es la de música.
+    Con `bandas` (los pentagramas de la página en la vista, `(sup, inf)`)
+    gana la fuente cuyos glifos cuadran con ellos; sin ellas, la que más
+    glifos así acumula.
     """
     try:
         import ctypes
@@ -1889,31 +1937,24 @@ def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
             flg = ctypes.c_int()
             _raw.FPDFText_GetFontInfo(tp.raw, i, buf, 128, ctypes.byref(flg))
             fuente = buf.value.decode("latin1", "replace")
-            por_fuente.setdefault(fuente, []).append(
-                ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
-            )
+            por_fuente.setdefault(fuente, []).append(_a_vista(
+                (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0,
+                giro, ancho_u, alto_u))
     finally:
         tp.close()
 
-    grupos = [v for v in por_fuente.values() if len(v) >= 12]
+    grupos = {f: v for f, v in por_fuente.items() if len(v) >= 12}
     if not grupos:
         return None    # no reconocemos la fuente: no filtramos nada
-    puntos = max(grupos, key=len)
-
-    salida: List[Tuple[float, float]] = []
-    for cxu, cyu in puntos:
-        if giro == 90:
-            salida.append((cyu, cxu))
-        elif giro == 270:
-            salida.append((ancho_u - cyu, alto_u - cxu))
-        elif giro == 180:
-            salida.append((ancho_u - cxu, cyu))
-        else:
-            salida.append((cxu, alto_u - cyu))
-    return salida
+    elegida = _fuente_de_cabezas(grupos, bandas, espacio) if bandas else None
+    if elegida is None:
+        elegida = max(grupos, key=lambda f: len(grupos[f]))
+    return list(grupos[elegida])
 
 
-def _alfabeto_de_cabezas(doc, pagina: int, espacio: float) -> set:
+def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
+                         bandas: Optional[List[Tuple[float, float]]] = None,
+                         alto_pt: float = 0.0) -> set:
     """
     Qué caracteres dibujan las cabezas de nota en esta página.
 
@@ -1921,7 +1962,9 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float) -> set:
     cabeza —alto de un espacio de pentagrama, más o menos cuadrados— y gana
     la fuente que más acumule, que es la de música. Los silencios, las
     cifras de compás y las alteraciones son altos y estrechos, y las letras
-    del texto no dan esa proporción, así que se caen solas.
+    del texto no dan esa proporción, así que se caen solas. Con `bandas`
+    (pentagramas de la página sin girar, `(sup, inf)` con y hacia abajo, y
+    `alto_pt` para pasar a esa vista) gana la fuente que cuadra con ellos.
     """
     if espacio <= 0:
         return set()
@@ -1938,6 +1981,7 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float) -> set:
         return set()
 
     por_fuente: Dict[str, Counter] = {}
+    posiciones: Dict[str, List[Tuple[float, float]]] = {}
     try:
         for i in range(tp.count_chars()):
             b = tp.get_charbox(i)
@@ -1955,6 +1999,8 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float) -> set:
             _raw.FPDFText_GetFontInfo(tp.raw, i, buf, 128, ctypes.byref(flg))
             fuente = buf.value.decode("latin1", "replace")
             por_fuente.setdefault(fuente, Counter())[ch] += 1
+            posiciones.setdefault(fuente, []).append(
+                ((b[0] + b[2]) / 2.0, alto_pt - (b[1] + b[3]) / 2.0))
     except Exception:  # noqa: BLE001
         return set()
     finally:
@@ -1963,10 +2009,15 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float) -> set:
         except Exception:  # noqa: BLE001
             pass
 
-    buenas = [c for c in por_fuente.values() if sum(c.values()) >= 12]
+    buenas = {f: c for f, c in por_fuente.items() if sum(c.values()) >= 12}
     if not buenas:
         return set()
-    return set(max(buenas, key=lambda c: sum(c.values())))
+    elegida = (_fuente_de_cabezas({f: posiciones[f] for f in buenas},
+                                  bandas, espacio)
+               if bandas and alto_pt > 0 else None)
+    if elegida is None:
+        elegida = max(buenas, key=lambda f: sum(buenas[f].values()))
+    return set(buenas[elegida])
 
 
 def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
@@ -2055,7 +2106,9 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
             # la fuente buena es la que más acumula. Vale para cualquier
             # editor y cualquier tamaño de pentagrama.
             espacio_pag = ((pent[0][1] - pent[0][0]) / 4.0) if pent else 0.0
-            forma: set = _alfabeto_de_cabezas(doc, pagina, espacio_pag)
+            forma: set = _alfabeto_de_cabezas(
+                doc, pagina, espacio_pag,
+                bandas=[(t[0], t[1]) for t in pent], alto_pt=alto_pt)
 
             for k, s in enumerate(en_pagina):
                 sup, inf, izq, der = pent[k]
@@ -2854,7 +2907,9 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
             cabeceas = None
             if pentagramas:
                 cabeceas = _cabezas_texto(pdf_original, indice, giro,
-                                          ancho_pt, alto_pt, espacio)
+                                          ancho_pt, alto_pt, espacio,
+                                          bandas=[(t[0], t[1])
+                                                  for t in pentagramas])
             banda_pent = {s: pentagramas[k]
                           for k, s in enumerate(en_pagina)
                           if k < len(pentagramas)}

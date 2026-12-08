@@ -85,7 +85,7 @@
    "fila_ok": 99,
    "tasa_fila": 1.0
   },
-  "segundos": 0.3
+  "segundos": 0.4
  },
  {
   "caso": "apretada",
@@ -701,7 +701,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.6
  },
  {
   "caso": "sib-clave-sol",
@@ -789,7 +789,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "cabezas-de-texto-sin-dx",
@@ -833,7 +833,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "anchos-rotos",
@@ -877,7 +877,7 @@
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
-  "segundos": 0.4
+  "segundos": 0.5
  },
  {
   "caso": "anchos-rotos-sin-cabezas",
@@ -1101,7 +1101,7 @@
    "fila_ok": 64,
    "tasa_fila": 1.0
   },
-  "segundos": 1.0
+  "segundos": 1.1
  },
  {
   "caso": "escaneo-derecho",
@@ -1233,7 +1233,7 @@
    "fila_ok": 82,
    "tasa_fila": 1.0
   },
-  "segundos": 0.3
+  "segundos": 0.4
  },
  {
   "caso": "escala-declarada-8",
@@ -1381,9 +1381,7 @@
   "estampadas": 131,
   "descartadas": 0,
   "estados": {
-   "sin_cabeza": 47,
-   "ajustada": 65,
-   "puesta": 19
+   "puesta": 131
   },
   "modo_x": "medida",
   "encaje": 1.0,
@@ -1401,15 +1399,15 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 6.091,
-   "error_p95_pt": 32.272,
-   "error_max_pt": 35.225,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
-   "aciertos": 31,
-   "tasa_acierto": 0.2366,
-   "numeros_comprobados": 31,
-   "numeros_posibles": 28,
-   "tasa_numero": 0.9032,
+   "aciertos": 131,
+   "tasa_acierto": 1.0,
+   "numeros_comprobados": 131,
+   "numeros_posibles": 131,
+   "tasa_numero": 1.0,
    "fila_ok": 131,
    "tasa_fila": 1.0
   },
