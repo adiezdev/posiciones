@@ -184,6 +184,8 @@ def comparar(analisis: dict, verdad: dict) -> dict:
                                               and mejor["texto"] == "?"):
                 bien_altura += 1
 
+    fila_ok, fila_total = _filas(puestas, verdad, espacio)
+
     errores.sort()
     def pct(q: float) -> float:
         if not errores:
@@ -204,7 +206,64 @@ def comparar(analisis: dict, verdad: dict) -> dict:
         "numeros_comprobados": con_altura,
         "numeros_posibles": bien_altura,
         "tasa_numero": round(bien_altura / con_altura, 4) if con_altura else None,
+        "fila_ok": fila_ok,
+        "tasa_fila": (round(fila_ok / fila_total, 4) if fila_total
+                      else None),
     }
+
+
+# Una cifra de Helvetica: de ancho, algo más de media letra; de alto, lo
+# que sube sobre la línea base.
+ANCHO_CIFRA = 0.6
+ALTO_CIFRA = 0.72
+
+
+def _filas(puestas: Dict[int, List[dict]], verdad: dict,
+           espacio: float) -> tuple:
+    """
+    Cuántos números van en su fila: debajo de SU pentagrama, por encima del
+    siguiente y sin pisar ninguna cabeza.
+
+    La x sola no basta: un número estampado bajo el pentagrama equivocado o
+    encima de las notas agudas del sistema de abajo está a 0 pt de su
+    cabeza en horizontal y es igual de inútil.
+    """
+    pentas = verdad.get("pentagramas")
+    if not pentas:
+        return 0, 0
+    ajenos = verdad.get("pentagramas_ajenos", [])
+    alto = verdad.get("alto_pt") or float("inf")
+    cabezas = verdad.get("notas", []) + verdad.get("notas_ajenas", [])
+    media_cab_x, media_cab_y = 0.65 * espacio, 0.5 * espacio
+
+    propios = {(p["pagina"], p["sistema"]): p for p in pentas}
+    bien = total = 0
+    for pagina, numeros in puestas.items():
+        sups = sorted(p["sup_pt"] for p in pentas + ajenos
+                      if p["pagina"] == pagina)
+        suyas = [c for c in cabezas if c["pagina"] == pagina]
+        for n in numeros:
+            if "y" not in n:
+                continue
+            pent = propios.get((pagina, n["sistema"]))
+            if pent is None:
+                continue
+            total += 1
+            y = n["y"]
+            siguiente = min((s for s in sups if s > pent["inf_pt"]),
+                            default=alto)
+            if not (pent["inf_pt"] + 0.8 * espacio < y
+                    < siguiente - 0.3 * espacio):
+                continue
+            cuerpo = n.get("cuerpo") or 1.5 * espacio
+            x0, x1 = n["x"] - ANCHO_CIFRA * cuerpo / 2, n["x"] + ANCHO_CIFRA * cuerpo / 2
+            y0, y1 = y - ALTO_CIFRA * cuerpo, y
+            pisa = any(x0 < c["x_pt"] + media_cab_x and c["x_pt"] - media_cab_x < x1
+                       and y0 < c["y_pt"] + media_cab_y and c["y_pt"] - media_cab_y < y1
+                       for c in suyas)
+            if not pisa:
+                bien += 1
+    return bien, total
 
 
 # --- el PDF de diagnóstico --------------------------------------------------

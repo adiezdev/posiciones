@@ -137,7 +137,10 @@ class Caso:
                  cabezas_texto: bool = False, ancho_roto: float = 0.0,
                  sin_notas: float = 0.0,
                  inclinar: float = 0.0,
-                 dpi_escaneo: int = 300, semilla: int = 7):
+                 dpi_escaneo: int = 300, semilla: int = 7,
+                 pentagrama_extra: int = -1, escala_declarada: float = 1.0,
+                 omr_escala: float = 1.0, agudas: bool = False,
+                 letra: bool = False, sin_notas_sistema: int = -1):
         self.paginas = paginas
         self.sistemas = sistemas
         self.compases = compases
@@ -156,6 +159,26 @@ class Caso:
         self.transposicion = transposicion
         self.semitonos = TRANSPOSICIONES[transposicion]
         self.azar = random.Random(semilla)
+        # Defectos que se han visto en PDFs reales y que antes no se podían
+        # fabricar (ver docs/superpowers/specs/2026-12-08-*):
+        #  - pentagrama_extra: Audiveris se salta un pentagrama que sí está
+        #    dibujado (el de la entrada, uno de espera...). Va en el PDF y
+        #    no en el MusicXML, ni en el .omr, ni en la verdad.
+        #  - escala_declarada: la distancia entre sistemas que declara el
+        #    MusicXML no es la del papel.
+        #  - omr_escala: la interlínea del .omr no casa con sus píxeles.
+        #  - agudas: notas muy por encima del pentagrama, que invaden el
+        #    hueco del sistema de arriba.
+        #  - letra: una línea de texto bajo cada pentagrama, con letras del
+        #    tamaño de una cabeza.
+        #  - sin_notas_sistema: un sistema entero de silencios.
+        self.pentagrama_extra = pentagrama_extra
+        self.escala_declarada = escala_declarada
+        self.omr_escala = omr_escala
+        self.agudas = agudas
+        self.letra = letra
+        self.sin_notas_sistema = sin_notas_sistema
+        self.huecos = sistemas + (1 if 0 <= pentagrama_extra <= sistemas else 0)
 
         self.ancho_pagina = A4_ANCHO_MM / MM_POR_DECIMO
         self.alto_pagina = A4_ALTO_MM / MM_POR_DECIMO
@@ -167,9 +190,9 @@ class Caso:
         # muchos. Si se fija a ojo, con seis sistemas se salen de la página y
         # luego no hay quien entienda por qué falla la detección.
         libre = (self.alto_pagina - MARGEN_SUP - DIST_PRIMER_SISTEMA
-                 - MARGEN_INF - sistemas * DECIMOS_PENTAGRAMA)
-        self.dist_sistema = (min(DIST_SISTEMA_MAX, libre / (sistemas - 1))
-                             if sistemas > 1 else DIST_SISTEMA_MAX)
+                 - MARGEN_INF - self.huecos * DECIMOS_PENTAGRAMA)
+        self.dist_sistema = (min(DIST_SISTEMA_MAX, libre / (self.huecos - 1))
+                             if self.huecos > 1 else DIST_SISTEMA_MAX)
         if self.dist_sistema < DECIMOS_PENTAGRAMA:
             raise ValueError("no caben %d sistemas en la hoja" % sistemas)
 
@@ -186,6 +209,8 @@ class Caso:
 
         self.notas: List[dict] = []
         self.pentagramas: List[dict] = []
+        self.notas_ajenas: List[dict] = []
+        self.pentagramas_ajenos: List[dict] = []
         self._componer()
 
     # -- geometría -----------------------------------------------------------
@@ -193,7 +218,18 @@ class Caso:
     def y_sistema(self, indice_en_pagina: int) -> float:
         """Décimos desde el borde superior hasta la línea de arriba."""
         return (MARGEN_SUP + DIST_PRIMER_SISTEMA
-                + indice_en_pagina * (DECIMOS_PENTAGRAMA + self.dist_sistema))
+                + self._hueco(indice_en_pagina)
+                * (DECIMOS_PENTAGRAMA + self.dist_sistema))
+
+    def _hueco(self, s: int) -> int:
+        """Qué hueco de la página ocupa el sistema s, contando el ajeno."""
+        if 0 <= self.pentagrama_extra <= s:
+            return s + 1
+        return s
+
+    def y_ajeno(self) -> float:
+        return (MARGEN_SUP + DIST_PRIMER_SISTEMA + self.pentagrama_extra
+                * (DECIMOS_PENTAGRAMA + self.dist_sistema))
 
     def a_vista(self, x_dec: float, y_dec: float) -> Tuple[float, float]:
         """Décimos (y hacia abajo) -> puntos de la página tal como se ve."""
@@ -259,6 +295,8 @@ class Caso:
                     x_medida = MARGEN_IZQ + c * self.ancho_compas
                     indice_compas = (pagina * self.sistemas * self.compases
                                      + s * self.compases + c)
+                    if s == self.sin_notas_sistema:
+                        continue    # compás de silencio
                     duraciones = (RITMOS[indice_compas % len(RITMOS)]
                                   if self.ritmo else [1, 1, 1, 1])
                     reparto = self._reparto(duraciones)
@@ -266,6 +304,10 @@ class Caso:
                     for j, dur in enumerate(duraciones):
                         dx = self.ancho_compas * reparto[j]
                         k = MELODIA[n % len(MELODIA)]
+                        if self.agudas and indice_compas % 3 == 1:
+                            # De 7 a 11 grados por encima de la línea de
+                            # arriba (k=8), con sus líneas adicionales.
+                            k = 8 + 7 + (n % 5)
                         letra, octava, midi = altura_de_grado(k, self.clave)
                         # Media línea por grado: la cabeza se apoya en la
                         # línea o se mete en el espacio.
@@ -300,6 +342,31 @@ class Caso:
                         tiempo += dur
                         n += 1
                 indice_sistema += 1
+            if 0 <= self.pentagrama_extra <= self.sistemas:
+                self._componer_ajeno(pagina)
+
+    def _componer_ajeno(self, pagina: int) -> None:
+        """El pentagrama que está dibujado pero que el OMR no ve."""
+        y_top = self.y_ajeno()
+        y_bot = y_top + DECIMOS_PENTAGRAMA
+        self.pentagramas_ajenos.append({
+            "pagina": pagina,
+            "sup_pt": y_top * PT_POR_DECIMO,
+            "inf_pt": y_bot * PT_POR_DECIMO,
+            "izq_pt": MARGEN_IZQ * PT_POR_DECIMO,
+            "der_pt": (self.ancho_pagina - MARGEN_DER) * PT_POR_DECIMO,
+        })
+        for c in range(self.compases):
+            x_medida = MARGEN_IZQ + c * self.ancho_compas
+            for j in range(4):
+                k = (2 * j + c) % 7
+                x_cab = x_medida + self.ancho_compas * (
+                    SANGRIA_COMPAS + OCUPACION_COMPAS * j / 4) + MEDIA_CABEZA
+                y_cab = y_bot - k * (DECIMOS_PENTAGRAMA / 8.0)
+                self.notas_ajenas.append({
+                    "pagina": pagina, "grado": k, "duracion": 1,
+                    "x_pt": x_cab * PT_POR_DECIMO,
+                    "y_pt": y_cab * PT_POR_DECIMO})
 
     # -- salida --------------------------------------------------------------
 
@@ -336,8 +403,10 @@ class Caso:
                 q.close()
                 c.drawPath(q, stroke=0, fill=1)
 
-            for s in range(self.sistemas):
-                y_top = self.y_sistema(s)
+            tops = [self.y_sistema(s) for s in range(self.sistemas)]
+            if 0 <= self.pentagrama_extra <= self.sistemas:
+                tops.append(self.y_ajeno())
+            for y_top in tops:
                 izq, der = MARGEN_IZQ, self.ancho_pagina - MARGEN_DER
                 for k in range(5):
                     y = y_top + k * (DECIMOS_PENTAGRAMA / 4.0)
@@ -347,8 +416,27 @@ class Caso:
                     x = izq + ci * self.ancho_compas
                     linea(x, y_top, x, y_top + DECIMOS_PENTAGRAMA, 0.7)
 
-            for nota in [x for x in self.notas if x["pagina"] == pagina]:
+            suyas = [x for x in self.notas + self.notas_ajenas
+                     if x["pagina"] == pagina]
+            for nota in suyas:
+                self._adicionales(linea, nota)
                 self._cabeza(c, nota)
+
+            if self.letra:
+                for pent in [p for p in self.pentagramas
+                             if p["pagina"] == pagina]:
+                    # Bajo el pentagrama, a tres espacios: donde va la letra
+                    # cantada en cualquier particella con texto.
+                    base = pent["inf_pt"] + 3.0 * (
+                        pent["inf_pt"] - pent["sup_pt"]) / 4.0
+                    px, py = self.a_hoja(pent["izq_pt"] + 20.0, base)
+                    c.saveState()
+                    c.translate(px, py)
+                    if self.rotate:
+                        c.rotate(self.rotate)
+                    c.setFont("Times-Roman", CUERPO_CABEZA)
+                    c.drawString(0, 0, "o la ca sa " * 14)
+                    c.restoreState()
 
             c.showPage()
         c.save()
@@ -357,6 +445,18 @@ class Caso:
             self._retocar_cajas(destino)
         if self.inclinar:
             self._escanear_torcido(destino)
+
+    def _adicionales(self, linea, nota: dict) -> None:
+        """Líneas adicionales de las notas que se salen del pentagrama."""
+        k = nota.get("grado", 0)
+        if -2 < k < 10:
+            return
+        x = nota["x_pt"] / PT_POR_DECIMO
+        y_bot = nota["y_pt"] / PT_POR_DECIMO + k * (DECIMOS_PENTAGRAMA / 8.0)
+        pasos = range(10, k + 1, 2) if k >= 10 else range(-2, k - 1, -2)
+        for g in pasos:
+            y = y_bot - g * (DECIMOS_PENTAGRAMA / 8.0)
+            linea(x - 0.9 * ANCHO_CABEZA, y, x + 0.9 * ANCHO_CABEZA, y, 0.5)
 
     def _cabeza(self, c, nota: dict) -> None:
         """Una cabeza elíptica con su plica, en coordenadas de hoja.
@@ -461,9 +561,10 @@ class Caso:
         sm = ET.SubElement(sl, "system-margins")
         ET.SubElement(sm, "left-margin").text = "0"
         ET.SubElement(sm, "right-margin").text = "0"
-        ET.SubElement(sl, "system-distance").text = "%.2f" % self.dist_sistema
+        ET.SubElement(sl, "system-distance").text = \
+            "%.2f" % (self.dist_sistema * self.escala_declarada)
         ET.SubElement(sl, "top-system-distance").text = \
-            "%.2f" % DIST_PRIMER_SISTEMA
+            "%.2f" % (DIST_PRIMER_SISTEMA * self.escala_declarada)
 
         lista = ET.SubElement(raiz, "part-list")
         sp = ET.SubElement(lista, "score-part", id="P1")
@@ -511,7 +612,12 @@ class Caso:
                         # tampoco lo escribe, porque no puede saberlo. Que
                         # la herramienta se las arregle con la clave.
 
-                    for nota in por_compas[numero - 1]:
+                    if not por_compas.get(numero - 1):
+                        n = ET.SubElement(m, "note")
+                        ET.SubElement(n, "rest", measure="yes")
+                        ET.SubElement(n, "duration").text = str(4 * DIVISIONES)
+                        ET.SubElement(n, "voice").text = "1"
+                    for nota in por_compas.get(numero - 1, []):
                         if not nota["leida"]:
                             continue
                         atrs = {}
@@ -583,7 +689,8 @@ class Caso:
         import zipfile
 
         px = self.dpi_omr / 72.0          # píxeles por punto
-        interlinea = (DECIMOS_PENTAGRAMA / 4.0) * PT_POR_DECIMO * px
+        interlinea = ((DECIMOS_PENTAGRAMA / 4.0) * PT_POR_DECIMO * px
+                      * self.omr_escala)
 
         por_pagina: Dict[int, List[dict]] = {}
         for n in self.notas:
@@ -647,7 +754,10 @@ class Caso:
             "pt_por_decimo": PT_POR_DECIMO,
             "espacio_pt": (DECIMOS_PENTAGRAMA / 4.0) * PT_POR_DECIMO,
             "pentagramas": self.pentagramas,
+            "pentagramas_ajenos": self.pentagramas_ajenos,
+            "alto_pt": self.vista_alto_pt,
             "notas": [{k: v for k, v in n.items()} for n in self.notas],
+            "notas_ajenas": self.notas_ajenas,
         }, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def generar(self, carpeta: Path) -> Dict[str, Path]:

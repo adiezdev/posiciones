@@ -92,6 +92,23 @@ BATERIA = [
                              "cabezas_texto": True}),
     ("escaneo-torcido", {"inclinar": 1.4, "paginas": 1}),
     ("escaneo-derecho", {"inclinar": 0.01, "paginas": 1}),
+    # Defectos vistos en los PDF del NAS (docs/superpowers/specs/2026-12-08-*).
+    # Audiveris se salta un pentagrama que sí está dibujado.
+    ("pentagrama-extra", {"paginas": 1, "sistemas": 5, "pentagrama_extra": 2,
+                          "cabezas_texto": True}),
+    ("extra-girada-90", {"paginas": 1, "sistemas": 5, "pentagrama_extra": 2,
+                         "rotate": 90}),
+    # La distancia entre sistemas que declara el MusicXML no es la del papel.
+    ("escala-declarada-8", {"escala_declarada": 1.08, "pentagrama_extra": 0}),
+    # El .omr con la interlínea mal: pentagramas y cabezas mal escalados.
+    ("omr-mal-escalado", {"omr_escala": 1.06, "_omr": True,
+                          "cabezas_texto": True}),
+    # Partitura apretada con notas agudas que invaden el hueco de arriba.
+    ("apretada-agudas", {"sistemas": 8, "compases": 6, "agudas": True,
+                         "cabezas_texto": True}),
+    ("letra-cantada", {"letra": True, "cabezas_texto": True}),
+    ("silencios-y-extra", {"paginas": 1, "sistemas": 5, "pentagrama_extra": 3,
+                           "sin_notas_sistema": 1}),
 ]
 
 # Casos que miden el rescate de notas perdidas, que va apagado por
@@ -99,7 +116,7 @@ BATERIA = [
 CON_RESCATE = {"notas-perdidas", "corridos-y-perdidas"}
 
 CABECERA = ("caso", "notas", "estamp", "cob%", "dud", "err_med",
-            "err_p95", "ok%", "num%", "incl", "pent", "geom", "s")
+            "err_p95", "ok%", "num%", "fila%", "incl", "pent", "geom", "s")
 
 
 def generar_bateria(destino: Path) -> List[Path]:
@@ -226,7 +243,7 @@ def medir(carpeta: Path, con_omr: bool = False, con_debug: bool = False,
 def _celdas(fila: dict) -> tuple:
     if not fila["ok"]:
         return (fila["caso"], "-", "-", "-", "-", "-", "-", "-", "-", "-",
-                "-", (fila.get("motivo") or "?")[:22],
+                "-", "-", (fila.get("motivo") or "?")[:22],
                 str(fila.get("segundos", "-")))
     c = fila.get("comparacion") or {}
     return (
@@ -240,6 +257,8 @@ def _celdas(fila: dict) -> tuple:
         ("%.0f" % (100 * c["tasa_acierto"])) if c else "-",
         ("%.0f" % (100 * c["tasa_numero"]))
         if c.get("tasa_numero") is not None else "-",
+        ("%.0f" % (100 * c["tasa_fila"]))
+        if c.get("tasa_fila") is not None else "-",
         "%.1f" % fila.get("inclinacion", 0.0),
         "%d/%d" % (fila["paginas_medidas"], fila["paginas_con_marcas"]),
         "omr" if fila.get("paginas_con_omr") else "imagen",
@@ -291,6 +310,11 @@ def comparar_con_base(filas: List[dict], base: List[dict],
                 quejas.append("%s: números posibles %.3f -> %.3f"
                               % (f["caso"], ca["tasa_numero"],
                                  cf["tasa_numero"]))
+            if (ca.get("tasa_fila") is not None
+                    and cf.get("tasa_fila") is not None
+                    and cf["tasa_fila"] < ca["tasa_fila"] - tolerancia):
+                quejas.append("%s: números en su fila %.3f -> %.3f"
+                              % (f["caso"], ca["tasa_fila"], cf["tasa_fila"]))
             if cf["error_p95_pt"] and ca["error_p95_pt"]:
                 if cf["error_p95_pt"] > ca["error_p95_pt"] * 1.25 + 0.1:
                     quejas.append("%s: error p95 %.2f -> %.2f pt"

@@ -57,6 +57,10 @@ def main() -> None:
                 ["pruebas/test_normalizar.py"]):
         fallos.append("test_normalizar")
 
+    if not paso("la altura de los números también se mide",
+                ["pruebas/test_altura.py"]):
+        fallos.append("test_altura")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")

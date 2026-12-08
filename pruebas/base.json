@@ -37,7 +37,9 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
   "segundos": 0.3
  },
@@ -79,7 +81,9 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 99,
    "numeros_posibles": 99,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 99,
+   "tasa_fila": 1.0
   },
   "segundos": 0.2
  },
@@ -113,17 +117,19 @@
   "comparacion": {
    "notas_verdad": 295,
    "sin_numero": 0,
-   "error_mediano_pt": 0.429,
-   "error_p95_pt": 0.637,
-   "error_max_pt": 0.656,
+   "error_mediano_pt": 0.447,
+   "error_p95_pt": 0.642,
+   "error_max_pt": 0.658,
    "espacio_pt": 4.961,
    "aciertos": 295,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 295,
    "numeros_posibles": 295,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 295,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.3
+  "segundos": 0.5
  },
  {
   "caso": "girada-90",
@@ -163,9 +169,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "girada-180",
@@ -205,9 +213,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "girada-270",
@@ -247,9 +257,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "recortada",
@@ -289,9 +301,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "recortada-y-girada",
@@ -331,9 +345,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "sin-coordenadas-20",
@@ -373,9 +389,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "sin-coordenadas-50",
@@ -415,9 +433,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "sin-coordenadas-80",
@@ -457,9 +477,11 @@
    "tasa_acierto": 0.9771,
    "numeros_comprobados": 128,
    "numeros_posibles": 128,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "ritmo-plano",
@@ -499,9 +521,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 128,
    "numeros_posibles": 128,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 128,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "borde-negro",
@@ -541,9 +565,11 @@
    "tasa_acierto": 0.7557,
    "numeros_comprobados": 99,
    "numeros_posibles": 96,
-   "tasa_numero": 0.9697
+   "tasa_numero": 0.9697,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.3
+  "segundos": 0.4
  },
  {
   "caso": "borde-negro-con-omr",
@@ -583,9 +609,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "base-con-omr",
@@ -625,7 +653,9 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
   "segundos": 0.2
  },
@@ -667,9 +697,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "sib-clave-sol",
@@ -709,9 +741,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "cabezas-de-texto",
@@ -743,15 +777,17 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
-   "error_max_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
    "aciertos": 131,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
   "segundos": 0.2
  },
@@ -785,15 +821,17 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
-   "error_max_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
    "aciertos": 131,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
   "segundos": 0.2
  },
@@ -827,15 +865,17 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
-   "error_max_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
    "aciertos": 131,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
   "segundos": 0.2
  },
@@ -877,9 +917,11 @@
    "tasa_acierto": 0.9008,
    "numeros_comprobados": 118,
    "numeros_posibles": 118,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "anchos-rotos-con-omr",
@@ -893,8 +935,8 @@
   "estampadas": 131,
   "descartadas": 0,
   "estados": {
-   "puesta": 24,
-   "ajustada": 107
+   "puesta": 23,
+   "ajustada": 108
   },
   "modo_x": "medida",
   "encaje": 1.0,
@@ -912,17 +954,19 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
-   "error_max_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
    "aciertos": 131,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 131,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.1
+  "segundos": 0.2
  },
  {
   "caso": "notas-perdidas",
@@ -954,17 +998,19 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
-   "error_max_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
+   "error_max_pt": 0.0,
    "espacio_pt": 4.961,
    "aciertos": 131,
    "tasa_acierto": 1.0,
    "numeros_comprobados": 131,
    "numeros_posibles": 116,
-   "tasa_numero": 0.8855
+   "tasa_numero": 0.8855,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "corridos-y-perdidas",
@@ -979,9 +1025,9 @@
   "descartadas": 0,
   "estados": {
    "puesta": 116,
-   "ajustada": 10,
+   "ajustada": 9,
    "sin_cabeza": 3,
-   "cabeza_lejos": 2
+   "cabeza_lejos": 3
   },
   "modo_x": "medida",
   "encaje": 1.0,
@@ -999,17 +1045,19 @@
   "comparacion": {
    "notas_verdad": 131,
    "sin_numero": 0,
-   "error_mediano_pt": 0.018,
-   "error_p95_pt": 0.018,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 0.0,
    "error_max_pt": 22.771,
    "espacio_pt": 4.961,
-   "aciertos": 126,
-   "tasa_acierto": 0.9618,
-   "numeros_comprobados": 126,
-   "numeros_posibles": 104,
-   "tasa_numero": 0.8254
+   "aciertos": 125,
+   "tasa_acierto": 0.9542,
+   "numeros_comprobados": 125,
+   "numeros_posibles": 103,
+   "tasa_numero": 0.824,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.2
+  "segundos": 0.3
  },
  {
   "caso": "escaneo-torcido",
@@ -1049,9 +1097,11 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 64,
    "numeros_posibles": 64,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 64,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.5
+  "segundos": 0.9
  },
  {
   "caso": "escaneo-derecho",
@@ -1091,8 +1141,325 @@
    "tasa_acierto": 1.0,
    "numeros_comprobados": 64,
    "numeros_posibles": 64,
-   "tasa_numero": 1.0
+   "tasa_numero": 1.0,
+   "fila_ok": 64,
+   "tasa_fila": 1.0
   },
-  "segundos": 0.1
+  "segundos": 0.2
+ },
+ {
+  "caso": "pentagrama-extra",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 82,
+  "marcas": 82,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 82,
+  "descartadas": 0,
+  "estados": {
+   "puesta": 82
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 1,
+  "paginas_con_marcas": 1,
+  "paginas_medidas": 0,
+  "medido": false,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 82,
+   "sin_numero": 0,
+   "error_mediano_pt": 0.004,
+   "error_p95_pt": 0.009,
+   "error_max_pt": 0.01,
+   "espacio_pt": 4.961,
+   "aciertos": 82,
+   "tasa_acierto": 1.0,
+   "numeros_comprobados": 82,
+   "numeros_posibles": 82,
+   "tasa_numero": 1.0,
+   "fila_ok": 32,
+   "tasa_fila": 0.3902
+  },
+  "segundos": 0.2
+ },
+ {
+  "caso": "extra-girada-90",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 82,
+  "marcas": 82,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 82,
+  "descartadas": 0,
+  "estados": {
+   "puesta": 82
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 1,
+  "paginas_con_marcas": 1,
+  "paginas_medidas": 0,
+  "medido": false,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 82,
+   "sin_numero": 0,
+   "error_mediano_pt": 0.004,
+   "error_p95_pt": 0.009,
+   "error_max_pt": 0.01,
+   "espacio_pt": 4.961,
+   "aciertos": 82,
+   "tasa_acierto": 1.0,
+   "numeros_comprobados": 82,
+   "numeros_posibles": 82,
+   "tasa_numero": 1.0,
+   "fila_ok": 32,
+   "tasa_fila": 0.3902
+  },
+  "segundos": 0.2
+ },
+ {
+  "caso": "escala-declarada-8",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 131,
+  "marcas": 131,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 131,
+  "descartadas": 0,
+  "estados": {
+   "puesta": 131
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 2,
+  "paginas_con_marcas": 2,
+  "paginas_medidas": 1,
+  "medido": true,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 131,
+   "sin_numero": 0,
+   "error_mediano_pt": 0.361,
+   "error_p95_pt": 0.638,
+   "error_max_pt": 0.659,
+   "espacio_pt": 4.961,
+   "aciertos": 131,
+   "tasa_acierto": 1.0,
+   "numeros_comprobados": 131,
+   "numeros_posibles": 131,
+   "tasa_numero": 1.0,
+   "fila_ok": 17,
+   "tasa_fila": 0.1298
+  },
+  "segundos": 0.3
+ },
+ {
+  "caso": "omr-mal-escalado",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 131,
+  "marcas": 131,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 131,
+  "descartadas": 0,
+  "estados": {
+   "ajustada": 30,
+   "cabeza_lejos": 35,
+   "sin_cabeza": 63,
+   "puesta": 3
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 2,
+  "paginas_con_marcas": 2,
+  "paginas_medidas": 2,
+  "medido": true,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": true,
+  "paginas_con_omr": 2,
+  "comparacion": {
+   "notas_verdad": 131,
+   "sin_numero": 0,
+   "error_mediano_pt": 8.826,
+   "error_p95_pt": 40.032,
+   "error_max_pt": 42.485,
+   "espacio_pt": 4.961,
+   "aciertos": 35,
+   "tasa_acierto": 0.2672,
+   "numeros_comprobados": 35,
+   "numeros_posibles": 12,
+   "tasa_numero": 0.3429,
+   "fila_ok": 99,
+   "tasa_fila": 0.7557
+  },
+  "segundos": 0.2
+ },
+ {
+  "caso": "apretada-agudas",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 392,
+  "marcas": 392,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 392,
+  "descartadas": 0,
+  "estados": {
+   "ajustada": 311,
+   "cabeza_lejos": 25,
+   "sin_cabeza": 56
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 2,
+  "paginas_con_marcas": 2,
+  "paginas_medidas": 2,
+  "medido": true,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 392,
+   "sin_numero": 0,
+   "error_mediano_pt": 0.0,
+   "error_p95_pt": 1.958,
+   "error_max_pt": 5.904,
+   "espacio_pt": 4.961,
+   "aciertos": 375,
+   "tasa_acierto": 0.9566,
+   "numeros_comprobados": 375,
+   "numeros_posibles": 375,
+   "tasa_numero": 1.0,
+   "fila_ok": 342,
+   "tasa_fila": 0.8724
+  },
+  "segundos": 0.5
+ },
+ {
+  "caso": "letra-cantada",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 131,
+  "marcas": 131,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 131,
+  "descartadas": 0,
+  "estados": {
+   "sin_cabeza": 47,
+   "ajustada": 65,
+   "puesta": 19
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 2,
+  "paginas_con_marcas": 2,
+  "paginas_medidas": 2,
+  "medido": true,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 131,
+   "sin_numero": 0,
+   "error_mediano_pt": 6.091,
+   "error_p95_pt": 32.272,
+   "error_max_pt": 35.225,
+   "espacio_pt": 4.961,
+   "aciertos": 31,
+   "tasa_acierto": 0.2366,
+   "numeros_comprobados": 31,
+   "numeros_posibles": 28,
+   "tasa_numero": 0.9032,
+   "fila_ok": 131,
+   "tasa_fila": 1.0
+  },
+  "segundos": 0.3
+ },
+ {
+  "caso": "silencios-y-extra",
+  "ok": true,
+  "motivo": null,
+  "inclinacion": 0.0,
+  "notas_omr": 67,
+  "marcas": 67,
+  "sin_x": 0,
+  "estimadas": 0,
+  "estampadas": 67,
+  "descartadas": 0,
+  "estados": {
+   "puesta": 67
+  },
+  "modo_x": "medida",
+  "encaje": 1.0,
+  "paginas": 1,
+  "paginas_con_marcas": 1,
+  "paginas_medidas": 0,
+  "medido": false,
+  "cobertura": 1.0,
+  "dudosas": 0,
+  "lectura": "auto",
+  "rescatar": false,
+  "semitonos": 0,
+  "omr": false,
+  "paginas_con_omr": 0,
+  "comparacion": {
+   "notas_verdad": 67,
+   "sin_numero": 0,
+   "error_mediano_pt": 0.004,
+   "error_p95_pt": 0.009,
+   "error_max_pt": 0.01,
+   "espacio_pt": 4.961,
+   "aciertos": 67,
+   "tasa_acierto": 1.0,
+   "numeros_comprobados": 67,
+   "numeros_posibles": 67,
+   "tasa_numero": 1.0,
+   "fila_ok": 34,
+   "tasa_fila": 0.5075
+  },
+  "segundos": 0.2
  }
 ]
