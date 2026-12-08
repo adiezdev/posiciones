@@ -1,0 +1,133 @@
+"""
+La fila de números va en la primera franja libre bajo su pentagrama.
+
+Antes iba a una fracción fija del hueco hasta el sistema siguiente (0,48,
+después de subir y bajar seis veces). En una partitura apretada, o con
+notas agudas, casillas de 1ª y 2ª o letra encima del sistema de abajo, esa
+línea caía justo sobre ellos. Ningún número fijo vale para todos los
+diseños: hay que mirar dónde hay tinta.
+
+Ejecutar: python pruebas/test_fila_libre.py
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import superponer as S
+
+ESP, CUERPO = 5.0, 7.0
+ALTO_CIFRA = 0.72 * CUERPO
+
+
+def blanca():
+    a = np.full((800, 600), 255, dtype=np.uint8)
+    a[300, :] = 0     # algo de tinta para que el umbral tenga dos grupos
+    return a
+
+
+def test_hueco_libre_pega_la_fila_al_pentagrama():
+    y = S._fila_libre(blanca(), 1.0, [100, 200], inf=100, limite=200,
+                      espacio=ESP, cuerpo=CUERPO)
+    primera = 100 + 1.2 * ESP + ALTO_CIFRA
+    assert primera <= y <= primera + 1.25, y
+
+
+def test_esquiva_texto_bajo_el_pentagrama():
+    a = blanca()
+    a[108:118, 80:220] = 0        # una "p", una casilla... justo debajo
+    y = S._fila_libre(a, 1.0, [100, 200], inf=100, limite=200,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y - ALTO_CIFRA >= 118, y
+
+
+def test_solo_mira_las_columnas_de_sus_numeros():
+    a = blanca()
+    a[108:118, 300:400] = 0       # tinta, pero lejos de cualquier número
+    y = S._fila_libre(a, 1.0, [100, 200], inf=100, limite=200,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y <= 100 + 1.2 * ESP + ALTO_CIFRA + 1.25, y
+
+
+def test_una_cabeza_bajo_un_solo_numero_tambien_cuenta():
+    # Cuarenta números y el trazo fino de una nota aguda del sistema de
+    # abajo bajo uno de ellos: en promedio es nada, pero ese número la
+    # pisaría.
+    a = blanca()
+    a[110:114, 200] = 0
+    xs = [12.0 * k + 8 for k in range(40)]    # uno cae en x=200
+    y = S._fila_libre(a, 1.0, xs, inf=100, limite=200,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y - ALTO_CIFRA >= 116, y
+
+
+def test_solo_se_mueve_el_numero_que_choca():
+    # Partitura apretada: una nota aguda del sistema de abajo sube hasta
+    # justo debajo del pentagrama en x=200. Los demás números se quedan en
+    # la fila; ese baja hasta pasar la nota.
+    a = blanca()
+    a[106:122, 196:205] = 0
+    xs = [100.0, 150.0, 200.0, 250.0]
+    fila = S._fila_libre(a, 1.0, xs, inf=100, limite=160,
+                         espacio=ESP, cuerpo=CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, inf=100, limite=160,
+                            espacio=ESP, cuerpo=CUERPO)
+    assert ys[0] == ys[1] == ys[3] == fila, (fila, ys)
+    assert ys[2] - ALTO_CIFRA >= 122 and ys[2] <= 160 - 0.3 * ESP, ys
+
+
+def test_con_adicionales_en_todo_el_hueco_huye_de_la_cabeza():
+    # Una nota aguda del sistema de abajo lleva líneas adicionales hasta su
+    # pentagrama: ninguna base queda limpia en esa columna, pero pisar una
+    # línea fina es mucho mejor que tapar la cabeza.
+    a = blanca()
+    for y in range(110, 160, 5):
+        a[y, 190:211] = 0         # adicionales
+    a[108:114, 195:206] = 0       # la cabeza, arriba del todo
+    xs = [100.0, 150.0, 200.0]
+    fila = 113.0
+    ys = S._alturas_numeros(a, 1.0, xs, fila, inf=100, limite=160,
+                            espacio=ESP, cuerpo=CUERPO)
+    assert ys[0] == ys[1] == fila, ys
+    assert ys[2] - ALTO_CIFRA - 0.3 * ESP >= 114, ys
+
+
+def test_sin_choques_todos_van_en_la_fila():
+    xs = [100.0, 150.0]
+    ys = S._alturas_numeros(blanca(), 1.0, xs, 111.04, inf=100, limite=160,
+                            espacio=ESP, cuerpo=CUERPO)
+    assert ys == [111.04, 111.04], ys
+
+
+def test_nunca_pasa_del_pentagrama_siguiente():
+    a = blanca()
+    a[100:140, :] = 0             # todo con tinta
+    y = S._fila_libre(a, 1.0, [100], inf=100, limite=140,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y <= 140 - 0.3 * ESP, y
+
+
+def test_ultimo_sistema_respeta_el_borde():
+    y = S._fila_libre(blanca(), 1.0, [100], inf=780, limite=800 - 2.5,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y <= 800 - 2.5, y
+
+
+def test_hueco_minimo_va_al_medio():
+    y = S._fila_libre(blanca(), 1.0, [100], inf=100, limite=106,
+                      espacio=ESP, cuerpo=CUERPO)
+    assert y == 103.0, y
+
+
+def main() -> None:
+    for nombre, f in list(globals().items()):
+        if nombre.startswith("test_") and callable(f):
+            f()
+            print("ok  ", nombre)
+
+
+if __name__ == "__main__":
+    main()

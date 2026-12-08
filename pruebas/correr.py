@@ -65,6 +65,10 @@ def main() -> None:
                 ["pruebas/test_emparejar.py"]):
         fallos.append("test_emparejar")
 
+    if not paso("la fila de números busca su franja libre",
+                ["pruebas/test_fila_libre.py"]):
+        fallos.append("test_fila_libre")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")
