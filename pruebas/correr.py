@@ -73,6 +73,10 @@ def main() -> None:
                 ["pruebas/test_cabezas_fuente.py"]):
         fallos.append("test_cabezas_fuente")
 
+    if not paso("los compases cortos rescatan la nota que falta",
+                ["pruebas/test_rescate_corto.py"]):
+        fallos.append("test_rescate_corto")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")

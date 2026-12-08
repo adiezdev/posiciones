@@ -597,6 +597,10 @@ def preparar(ruta_musicxml, transpositor: bool = False,
     descansos: List[dict] = []
     sin_coordenada = 0
     indice_medida = -1
+    # Compases que suman menos de lo que dice su compás: Audiveris se dejó
+    # una nota (o un silencio). Ahí, y solo ahí, se busca la que falta.
+    cortos: List[dict] = []
+    negras_compas = 0.0
 
     for medida in partes[0].findall("measure"):
         indice_medida += 1
@@ -675,6 +679,11 @@ def preparar(ruta_musicxml, transpositor: bool = False,
                 nueva_clave = _clave(hijo.find("clef"))
                 if nueva_clave is not None:
                     clave = nueva_clave
+                tiempos, figura = (hijo.findtext("time/beats"),
+                                   hijo.findtext("time/beat-type"))
+                if tiempos and figura and tiempos.strip().isdigit():
+                    negras_compas = (_f(tiempos) * 4.0
+                                     / (_f(figura, 4.0) or 4.0))
 
             elif hijo.tag == "backup":
                 cerrar_grupo()
@@ -750,6 +759,12 @@ def preparar(ruta_musicxml, transpositor: bool = False,
                     offset += duracion
 
         cerrar_grupo()
+        # La anacrusa (primer compás o implicit="yes") es corta a propósito.
+        if (negras_compas and indice_medida > 0
+                and medida.get("implicit") != "yes"
+                and offset - offset_medida < negras_compas - 1e-6):
+            cortos.append({"pagina": pagina, "sistema": max(sistema, 0),
+                           "x0": x_medida, "x1": x_medida + ancho_anterior})
 
     if not registros:
         return rendirse("sin_notas_en_el_musicxml")
@@ -856,9 +871,10 @@ def preparar(ruta_musicxml, transpositor: bool = False,
     # cualquier otra. Se estampan en gris, para distinguir lo leído de lo
     # estimado.
     por_pag = _por_pagina(sistemas)
-    if pdf is not None and rescatar:
+    if pdf is not None and (rescatar or cortos):
         for ancla, g in _fantasmas(pdf, registros, descansos, sistemas,
-                                   por_pag, ancho_pagina, modo, semitonos):
+                                   por_pag, ancho_pagina, modo, semitonos,
+                                   solo_en=None if rescatar else cortos):
             registros.insert(ancla, g)
 
     elegidas = elegir_posiciones(
@@ -2232,9 +2248,16 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
                sistemas: List[dict],
                sistemas_pagina: Dict[int, List[int]],
                ancho_pagina: float, modo: str,
-               semitonos: int = 0) -> List[Tuple[int, dict]]:
+               semitonos: int = 0,
+               solo_en: Optional[List[dict]] = None
+               ) -> List[Tuple[int, dict]]:
     """
     Notas que están en el PDF pero no en el MusicXML.
+
+    Con `solo_en` (compases cortos: pagina, sistema, x0, x1 en décimas del
+    MusicXML) solo se buscan dentro de ellos. Ahí sí falta algo seguro, así
+    que basta el glifo de cabeza aunque la imagen no confirme la mancha
+    (una blanca es hueca y la detección por imagen no la ve).
 
     Devuelve [(índice donde insertar, registro)] ya ordenado para que quien
     llame pueda insertarlos con `list.insert` sin renumerar nada.
@@ -2464,8 +2487,24 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
                     n_px = sum(1 for k in orden if k < n_px)
                 por_sistema: List[float] = []
 
+                tramos = None
+                if solo_en is not None:
+                    # Mismo corrimiento que las notas: los tramos salen del
+                    # mismo MusicXML.
+                    corre = corrimiento or 0.0
+                    tramos = [(a_pt(c["x0"]) + corre - 0.5 * espacio,
+                               a_pt(c["x1"]) + corre + 0.5 * espacio)
+                              for c in solo_en
+                              if c["pagina"] == pagina and c["sistema"] == s]
+                    if not tramos:
+                        continue
+
                 for n, (cx, cy, ancho) in enumerate(cabezas):
                     de_glifo = n >= n_px
+                    if tramos is not None and not any(
+                            x0 <= cx <= x1
+                            for x0, x1 in tramos):
+                        continue
                     # En columna (clave, puntos de repetición...) no es nota:
                     # dos cabezas de verdad nunca quedan tan pegadas en x.
                     if not de_glifo and any(abs(cx - ox) < 0.6 * espacio
@@ -2486,7 +2525,7 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
                     # de tresillo es un glifo de la fuente musical del
                     # tamaño de una cabeza, pero dibujado es un trazo fino
                     # y la detección por imagen no lo confunde.
-                    if de_glifo and blobs and not any(
+                    if de_glifo and blobs and tramos is None and not any(
                             abs(cx - bx) <= 1.0 * espacio
                             and abs(cy - by) <= 1.2 * espacio
                             for bx, by in blobs):
