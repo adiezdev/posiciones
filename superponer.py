@@ -1474,6 +1474,33 @@ FILA_DESPEGUE = 1.2       # espacios entre la última línea y lo alto de la cif
 FILA_MARGEN = 0.3         # espacios de blanco por encima y por debajo
 FILA_PASO = 0.25          # espacios entre una prueba y la siguiente
 FILA_TINTA_MAX = 0.01     # fracción de píxeles con tinta que se tolera
+# Un número suelto que esquiva un matiz puede pegarse más al pentagrama que
+# la fila entera: entre la última línea y la "p" suele quedar sitio.
+FILA_DESPEGUE_SUELTO = 0.5
+
+
+def _sin_lineas_finas(a):
+    """
+    Copia de la página sin las líneas finas: reguladores, adicionales, la
+    línea de un 8va... Pisar una de esas con un número apenas molesta; pisar
+    una letra de un matiz o una cabeza, sí. Se queda la tinta que tiene al
+    menos 4 píxeles de alto en una ventana de 5 (a 150 ppp, unos 2 pt):
+    plicas, cabezas, letras y casillas.
+    """
+    import numpy as np
+
+    t = (a < umbral_tinta(a)).astype(np.int8)
+    alto = t.shape[0]
+    rel = np.pad(t, ((2, 2), (0, 0)))
+    gruesa = (sum(rel[2 + d: 2 + d + alto] for d in range(-2, 3)) >= 4)
+    # El borde de arriba y de abajo de una mancha gruesa también es suyo.
+    rel = np.pad(gruesa, ((2, 2), (0, 0)))
+    cerca = np.zeros_like(gruesa)
+    for d in range(-2, 3):
+        cerca |= rel[2 + d: 2 + d + alto]
+    b = np.array(a, copy=True)
+    b[(t == 1) & ~cerca] = 255
+    return b
 ALTO_CIFRA = 0.72         # alto de una cifra de Helvetica sobre su base
 ANCHO_CIFRA = 0.7         # columnas que se miran por número, en cuerpos
 
@@ -1507,9 +1534,10 @@ def _tinta_en(a, px_por_pt: float, ventanas, base: float, alto: float,
 
 
 def _bases_posibles(inf: float, limite: float, espacio: float,
-                    cuerpo: float) -> List[float]:
+                    cuerpo: float, despegue: float = FILA_DESPEGUE
+                    ) -> List[float]:
     """Líneas base candidatas, de la más pegada al pentagrama hacia abajo."""
-    base = inf + FILA_DESPEGUE * espacio + ALTO_CIFRA * cuerpo
+    base = inf + despegue * espacio + ALTO_CIFRA * cuerpo
     ultima = limite - 2.0 * FILA_MARGEN * espacio
     salida = []
     while base <= ultima + 1e-9:
@@ -1582,8 +1610,8 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
                      inf: float, limite: float, espacio: float,
                      cuerpo: float,
                      limite_duro: Optional[float] = None,
-                     cabezas: Optional[List[Tuple[float, float]]] = None
-                     ) -> List[float]:
+                     cabezas: Optional[List[Tuple[float, float]]] = None,
+                     solida=None) -> List[float]:
     """
     Línea base de cada número del sistema.
 
@@ -1597,6 +1625,11 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     una nota: hay una de `cabezas` (x, y de la página) en su columna dentro
     del tope. Un número suelto más abajo se entiende; uno encima de una
     cabeza, no. Un matiz o una casilla de ensayo no justifican alejarlo.
+
+    Un número tapado prueba, por orden: un sitio sin nada de tinta (puede
+    subir hasta medio espacio del pentagrama, por encima de un matiz); uno
+    donde solo pise líneas finas (`solida` es la página sin ellas); pasar
+    del tope si lo tapa una nota; y, si nada vale, el de menos tinta.
     """
     if not xs:
         return []
@@ -1607,8 +1640,13 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     chocan = [i for i, t in enumerate(en_fila) if t >= FILA_TINTA_MAX]
     if not chocan:
         return salida
-    bases = _bases_posibles(inf, limite, espacio, cuerpo)
+    bases = _bases_posibles(inf, limite, espacio, cuerpo,
+                            despegue=FILA_DESPEGUE_SUELTO)
     tintas = [_tinta_en(a, px_por_pt, ventanas, b, alto, margen) for b in bases]
+    if solida is not None:
+        ven_s = _ventanas(solida, px_por_pt, xs, cuerpo)
+        tintas_s = [_tinta_en(solida, px_por_pt, ven_s, b, alto, margen)
+                    for b in bases]
     extra: List[float] = []
     if limite_duro is not None and limite_duro > limite:
         tope = bases[-1] if bases else limite
@@ -1617,6 +1655,7 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     tintas_extra = [_tinta_en(a, px_por_pt, ventanas, b, alto, margen)
                     for b in extra]
     medio = ANCHO_CIFRA * cuerpo / 2.0 + 0.65 * espacio
+    desde = inf + FILA_DESPEGUE * espacio + alto
 
     def nota_debajo(i: int) -> bool:
         return any(abs(hx - xs[i]) <= medio and inf < hy <= limite
@@ -1625,6 +1664,9 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
     for i in chocan:
         libres = [(abs(b - fila), b) for b, t in zip(bases, tintas)
                   if t[i] < FILA_TINTA_MAX]
+        if not libres and solida is not None:
+            libres = [(abs(b - fila), b) for b, t in zip(bases, tintas_s)
+                      if t[i] < FILA_TINTA_MAX]
         escapa = nota_debajo(i)
         if not libres and escapa:
             libres = [(abs(b - fila), b) for b, t in zip(extra, tintas_extra)
@@ -1634,12 +1676,63 @@ def _alturas_numeros(a, px_por_pt: float, xs: List[float], fila: float,
             continue
         # Sin hueco limpio (las adicionales de una nota aguda cruzan todo el
         # hueco): mejor pisar una línea fina que tapar la cabeza.
+        # Las bases pegadas al pentagrama solo valen si están limpias: a
+        # ciegas, por menos tinta, podrían pisar el borde de una cabeza.
         todas = (list(zip(bases + extra, tintas + tintas_extra)) if escapa
                  else list(zip(bases, tintas)))
+        todas = [(b, t) for b, t in todas if b >= desde - 1e-9]
         opciones = [(round(t[i], 3), abs(b - fila), b) for b, t in todas]
         if opciones and min(opciones)[0] < en_fila[i]:
             salida[i] = min(opciones)[2]
     return salida
+
+
+# Cuánto puede correrse un número de lado para no pisar un matiz, y cuánto
+# blanco deja con el número vecino.
+DESVIO_MAX = 0.75         # espacios
+DESVIO_PASO = 0.25        # espacios
+DESVIO_SEPARACION = 0.2   # espacios entre cifras vecinas, además de su ancho
+
+
+def _desvios_x(solida, px_por_pt: float, xs: List[float], ys: List[float],
+               espacio: float, cuerpo: float) -> List[float]:
+    """
+    Cuánto correr de lado cada número que, a su altura, sigue pisando una
+    letra, una casilla o una cabeza (tinta de `solida`). Es el último
+    recurso: un matiz alto pegado a la nota (la "f" cursiva) no deja sitio
+    ni arriba ni abajo, pero sí al lado. Nunca más de `DESVIO_MAX` espacios
+    ni tanto que se pegue al número vecino; si no hay hueco, 0.
+    """
+    if not xs:
+        return []
+    alto = ALTO_CIFRA * cuerpo
+    sep = ANCHO_CIFRA * cuerpo + DESVIO_SEPARACION * espacio
+    dx = [0.0] * len(xs)
+    orden = sorted(range(len(xs)), key=lambda i: xs[i])
+    pasos = int(round(DESVIO_MAX / DESVIO_PASO))
+    candidatos = sorted((k * DESVIO_PASO * espacio * signo
+                         for k in range(1, pasos + 1) for signo in (1, -1)),
+                        key=lambda d: (abs(d), d < 0))
+
+    def tinta(x: float, y: float) -> float:
+        ven = _ventanas(solida, px_por_pt, [x], cuerpo)
+        return float(_tinta_en(solida, px_por_pt, ven, y, alto, 0.0)[0])
+
+    for pos, i in enumerate(orden):
+        if tinta(xs[i], ys[i]) < FILA_TINTA_MAX:
+            continue
+        vecinos = [xs[j] + dx[j] for j in
+                   (orden[pos - 1] if pos else None,
+                    orden[pos + 1] if pos + 1 < len(orden) else None)
+                   if j is not None and abs(ys[j] - ys[i]) < alto]
+        for d in candidatos:
+            x = xs[i] + d
+            if any(abs(x - v) < sep for v in vecinos):
+                continue
+            if tinta(x, ys[i]) < FILA_TINTA_MAX:
+                dx[i] = d
+                break
+    return dx
 
 
 def _pentagramas_emparejados(todos, en_pagina: List[int],
@@ -3178,10 +3271,12 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
             # La altura de cada fila, mirando la tinta de verdad: la
             # fracción fija del hueco chocaba en partituras apretadas.
             y_numero: Dict[int, float] = {}
+            x_desvio: Dict[int, float] = {}
             if banda_pent:
                 gris = _pagina_gris(pdf_original, indice)
                 if gris is not None:
                     px_por_pt = gris.shape[0] / alto_pt
+                    solida = _sin_lineas_finas(gris)
                     debajo = [t[0] for t in list(todos) + list(banda_pent.values())]
                     siguientes = {
                         s: min((y for y in debajo
@@ -3204,15 +3299,21 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                         ys = _alturas_numeros(gris, px_por_pt, xs, alturas[s],
                                               inf, limite, espacio, cuerpo_s,
                                               limite_duro=duro,
-                                              cabezas=cabezas_pag)
+                                              cabezas=cabezas_pag,
+                                              solida=solida)
+                        dxs = _desvios_x(solida, px_por_pt, xs, ys, espacio,
+                                         cuerpo_s)
                         suyas = [m for m, _x, _c in colocadas if m.sistema == s]
-                        for m, y in zip(suyas, ys):
+                        for m, y, d in zip(suyas, ys, dxs):
                             y_numero[id(m)] = y
+                            if d:
+                                x_desvio[id(m)] = d
                     if ficha is not None:
                         ficha["alturas"] = {str(k): v for k, v in alturas.items()}
                         for f in ficha["notas"]:
                             f["y"] = y_numero.get(
                                 f["id"], alturas.get(f["sistema"], f["y"]))
+                            f["x"] = f["x"] + x_desvio.get(f["id"], 0.0)
 
             buffer = BytesIO()
             lienzo = canvas.Canvas(buffer, pagesize=(ancho_caja, alto_caja))
@@ -3223,7 +3324,7 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                         if f["id"] == id(m):
                             f["cuerpo"] = cuerpo
                             break
-                x_hoja, y_hoja = a_hoja(x_vista,
+                x_hoja, y_hoja = a_hoja(x_vista + x_desvio.get(id(m), 0.0),
                                         y_numero.get(id(m), alturas[m.sistema]),
                                         giro,
                                         ancho_caja, alto_caja, alto_pt,

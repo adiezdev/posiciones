@@ -200,6 +200,66 @@ def test_un_matiz_o_una_casilla_no_hacen_bajar_el_numero_del_tope():
     assert ys[2] <= 140, ys
 
 
+def test_sin_lineas_finas_borra_reguladores_y_deja_letras():
+    a = blanca()
+    a[200, 50:150] = 0                    # regulador: línea de 1 px
+    for k in range(100):                  # regulador inclinado
+        a[240 + k // 10, 50 + k] = 0
+    a[400:410, 50:56] = 0                 # trazo grueso de una "f"
+    a[450:480, 80] = 0                    # plica
+    b = S._sin_lineas_finas(a)
+    assert (b[200, 50:150] == 255).all() and (b[240:250, 50:150] == 255).all()
+    assert (b[400:410, 50:56] == 0).all() and (b[450:480, 80] == 0).all()
+    assert a[200, 60] == 0, "no toca el original (es de la caché)"
+
+
+def test_numero_tapado_por_un_matiz_sube_entre_pentagrama_y_matiz():
+    # Mediterrània: una "p" justo bajo la nota, desde poco debajo del
+    # pentagrama hasta el tope. Ese número sube por encima de la "p".
+    a = blanca()
+    a[110:140, 194:207] = 0
+    xs = [100.0, 150.0, 200.0]
+    fila = S._fila_libre(a, 1.0, xs, 100, 140, ESP, CUERPO)
+    ys = S._alturas_numeros(a, 1.0, xs, fila, 100, 140, ESP, CUERPO)
+    assert ys[0] == ys[1] == fila, ys
+    assert 100 + 0.5 * ESP <= ys[2] - ALTO_CIFRA and ys[2] < 110, ys
+
+
+def test_una_linea_fina_se_pisa_antes_que_una_letra():
+    # Toda la columna con tinta, salvo una zona cruzada solo por la línea
+    # de un regulador: ahí va el número, no encima de la letra.
+    a = blanca()
+    a[104:140, 194:207] = 0
+    a[120:136, 194:207] = 255
+    a[127, 150:260] = 0
+    xs = [100.0, 150.0, 200.0]
+    ys = S._alturas_numeros(a, 1.0, xs, 113.0, 100, 140, ESP, CUERPO,
+                            solida=S._sin_lineas_finas(a))
+    assert 120 <= ys[2] - ALTO_CIFRA and ys[2] <= 136, ys
+
+
+def test_un_matiz_alto_aparta_el_numero_de_lado():
+    # La "f" cursiva de Mediterrània baja desde el pentagrama hasta el tope
+    # justo a la izquierda de la nota: el número se corre un poco a la
+    # derecha, como haría un copista.
+    a = blanca()
+    a[100:140, 192:200] = 0
+    xs, ys = [150.0, 200.0, 260.0], [113.0, 113.0, 113.0]
+    dx = S._desvios_x(a, 1.0, xs, ys, ESP, CUERPO)
+    assert dx[0] == dx[2] == 0.0, dx
+    assert 0 < dx[1] <= 0.75 * ESP, dx
+
+
+def test_al_apartarse_no_se_echa_encima_del_vecino():
+    a = blanca()
+    a[100:140, 203:215] = 0       # el matiz a la derecha de la nota
+    solo = S._desvios_x(a, 1.0, [203.0], [113.0], ESP, CUERPO)
+    assert solo[0] < 0, solo      # sin vecino, se corre a la izquierda
+    # Con un vecino justo a la izquierda no hay sitio sin pegarse a él.
+    dx = S._desvios_x(a, 1.0, [197.0, 203.0], [113.0, 113.0], ESP, CUERPO)
+    assert dx == [0.0, 0.0], dx
+
+
 def test_una_pagina_se_renderiza_una_vez(monkeypatch, tmp_path):
     import pypdfium2 as pdfium
 
