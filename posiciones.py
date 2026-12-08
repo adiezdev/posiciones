@@ -85,6 +85,8 @@ class Nota:
 
 # Criterios que puede elegir el usuario desde la web.
 #   cortas      -> descarta 5ª, 6ª y 7ª siempre que la nota tenga alternativa
+#                  (el de por defecto: el Sib va en 1ª, no en 5ª, aunque
+#                  la vara se mueva más)
 #   equilibrado -> los pesos calibrados por defecto
 #   vara        -> penaliza más el movimiento, para pasajes rápidos
 CRITERIOS = {
@@ -92,6 +94,7 @@ CRITERIOS = {
     "equilibrado": {"preferir_cercanas": False, "peso": None},
     "vara":        {"preferir_cercanas": False, "peso": 0.85},
 }
+CRITERIO_POR_DEFECTO = "cortas"
 
 
 # Con "preferir cercanas", si una nota se puede tocar sin sacar mucho la vara

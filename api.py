@@ -46,7 +46,7 @@ import superponer
 import trabajos
 from anotar import anotar as anotar_score
 from anotar import quitar_reguladores
-from posiciones import CRITERIOS
+from posiciones import CRITERIO_POR_DEFECTO, CRITERIOS
 from validar import validar
 
 AUDIVERIS = os.environ.get("AUDIVERIS_BIN", "/opt/audiveris/bin/Audiveris")
@@ -201,7 +201,7 @@ def _entorno_aislado(d: Path) -> dict:
 
 def _trabajar(tid: str, transpositor: bool, titulo_manual: str,
               orientacion: str, sin_reguladores: bool = True,
-              etiqueta: str = "", criterio: str = "equilibrado",
+              etiqueta: str = "", criterio: str = CRITERIO_POR_DEFECTO,
               mantener_original: bool = False,
               lectura: str = "auto", rescatar: bool = False) -> None:
     d = DATOS / tid
@@ -210,7 +210,7 @@ def _trabajar(tid: str, transpositor: bool, titulo_manual: str,
         _cancelaciones.comprobar(tid)
         datos = json.loads((d / "estado.json").read_text(encoding="utf-8"))
         pdf_in = d / datos["archivo"]
-        reglas = CRITERIOS.get(criterio, CRITERIOS["equilibrado"])
+        reglas = CRITERIOS.get(criterio, CRITERIOS[CRITERIO_POR_DEFECTO])
         cercanas = reglas["preferir_cercanas"]
         peso = reglas["peso"]
 
@@ -462,7 +462,7 @@ async def crear(
     orientacion: str = Form("auto"),
     sin_reguladores: bool = Form(True),
     etiqueta: str = Form(""),
-    criterio: str = Form("equilibrado"),
+    criterio: str = Form(CRITERIO_POR_DEFECTO),
     mantener_original: bool = Form(False),
     lectura: str = Form("auto"),
     rescatar: bool = Form(False),
@@ -473,7 +473,7 @@ async def crear(
     if orientacion not in ("auto", "vertical", "horizontal"):
         orientacion = "auto"
     if criterio not in CRITERIOS:
-        criterio = "equilibrado"
+        criterio = CRITERIO_POR_DEFECTO
     if lectura not in superponer.LECTURAS:
         lectura = "auto"
 
@@ -811,8 +811,9 @@ def diagnostico(tid: str):
     # Con los mismos ajustes que uso el trabajo. Si el diagnostico se
     # calcula con otros, ensena una partitura que no es la que te has
     # descargado, y entonces no diagnostica: despista.
+    # Un trabajo sin criterio guardado es anterior al criterio: equilibrado.
     reglas = CRITERIOS.get(datos.get("criterio", "equilibrado"),
-                           CRITERIOS["equilibrado"])
+                           CRITERIOS[CRITERIO_POR_DEFECTO])
     analisis = depurar.analizar(base, xml, bool(datos.get("transpositor")),
                                 preferir_cercanas=reglas["preferir_cercanas"],
                                 peso_movimiento=reglas["peso"],

@@ -33,6 +33,10 @@ def main() -> None:
 
     fallos = []
 
+    if not paso("criterio por defecto: el Sib en 1ª, no en 5ª",
+                ["pruebas/test_criterio.py"]):
+        fallos.append("test_criterio")
+
     if not paso("veto de falsos positivos en _fantasmas",
                 ["pruebas/test_fantasmas.py"]):
         fallos.append("test_fantasmas")
