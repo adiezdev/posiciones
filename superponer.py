@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
 import bisect
+import threading
 from collections import Counter, OrderedDict
 
 from posiciones import Nota, elegir_posiciones
@@ -1316,8 +1317,12 @@ def _candidatos_pentagramas(pdf: Path, indice: int, alto_pt: float,
     Se guarda en caché porque lo piden varias funciones por página.
     """
     clave = ("candidatos", str(pdf), indice, round(alto_pt, 2), dpi)
-    if clave in _CACHE_PENT:
-        return _CACHE_PENT[clave]
+    ligero = _CACHE_PENT.get(clave)
+    if ligero is not None:
+        # La imagen no se guarda aquí (esta caché no tiene tope): se pide a
+        # _pagina_gris, que sí lo tiene y casi siempre la tiene a mano.
+        a = _pagina_gris(pdf, indice, dpi)
+        return None if a is None else (a,) + ligero
 
     try:
         import numpy as np
@@ -1349,7 +1354,7 @@ def _candidatos_pentagramas(pdf: Path, indice: int, alto_pt: float,
                 lecturas.append(p)
 
     salida = (a, px_por_pt, umbral, lecturas)
-    _CACHE_PENT[clave] = salida
+    _CACHE_PENT[clave] = salida[1:]
     return salida
 
 
@@ -1374,9 +1379,10 @@ def detectar_pentagramas(pdf: Path, indice: int, alto_pt: float,
     """
     # Esto se llamaba dos veces por página (una desde _fantasmas y otra
     # desde estampar), renderizando y probando 18 combinaciones cada vez.
-    clave = (str(pdf), indice, round(alto_pt, 2), esperados, dpi)
-    if clave in _CACHE_PENT:
-        return _CACHE_PENT[clave]
+    clave = ("detectar", str(pdf), indice, round(alto_pt, 2), esperados, dpi)
+    guardado = _CACHE_PENT.get(clave)
+    if guardado is not None:
+        return guardado
 
     cand = _candidatos_pentagramas(pdf, indice, alto_pt, dpi)
     hallado: List[Tuple[float, float, float, float]] = []
@@ -1397,6 +1403,9 @@ def detectar_pentagramas(pdf: Path, indice: int, alto_pt: float,
 # grueso del tiempo. Pocas entradas, porque cada una son megas.
 _CACHE_GRIS: "OrderedDict[tuple, object]" = OrderedDict()
 _CACHE_GRIS_MAX = 8
+# La API corre varios trabajos a la vez en hilos: quien acaba limpia lo
+# suyo mientras otro sigue leyendo y metiendo páginas.
+_CANDADO_CACHE = threading.Lock()
 
 
 def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
@@ -1414,9 +1423,11 @@ def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
     except OSError:
         mtime = None
     clave = (str(pdf), mtime, indice, dpi)
-    if clave in _CACHE_GRIS:
-        _CACHE_GRIS.move_to_end(clave)
-        return _CACHE_GRIS[clave]
+    with _CANDADO_CACHE:
+        a = _CACHE_GRIS.get(clave)
+        if a is not None:
+            _CACHE_GRIS.move_to_end(clave)
+            return a
     try:
         doc = pdfium.PdfDocument(str(pdf))
         try:
@@ -1427,16 +1438,34 @@ def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
         return None
     a = np.asarray(imagen)
     a.flags.writeable = False
-    _CACHE_GRIS[clave] = a
-    while len(_CACHE_GRIS) > _CACHE_GRIS_MAX:
-        _CACHE_GRIS.popitem(last=False)
+    with _CANDADO_CACHE:
+        _CACHE_GRIS[clave] = a
+        while len(_CACHE_GRIS) > _CACHE_GRIS_MAX:
+            _CACHE_GRIS.popitem(last=False)
     return a
 
 
-def limpiar_cache_paginas() -> None:
-    """Suelta las páginas renderizadas y lo medido en ellas (fin de trabajo)."""
-    _CACHE_GRIS.clear()
-    _CACHE_PENT.clear()
+def _bajo(ruta: str, carpeta: Optional[Path]) -> bool:
+    if carpeta is None:
+        return True
+    try:
+        Path(ruta).resolve().relative_to(Path(carpeta).resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def limpiar_cache_paginas(carpeta: Optional[Path] = None) -> None:
+    """
+    Suelta las páginas renderizadas y lo medido en ellas al acabar un
+    trabajo. Con `carpeta`, solo lo de los PDF que cuelgan de ella: el
+    trabajo de al lado sigue con lo suyo.
+    """
+    with _CANDADO_CACHE:
+        for k in [k for k in _CACHE_GRIS if _bajo(k[0], carpeta)]:
+            del _CACHE_GRIS[k]
+        for k in [k for k in list(_CACHE_PENT) if _bajo(k[1], carpeta)]:
+            _CACHE_PENT.pop(k, None)
 
 
 # La fila de números: cuánto se separa del pentagrama como mínimo, cuánto
@@ -1645,8 +1674,9 @@ def detectar_todos_pentagramas(pdf: Path, indice: int, alto_pt: float,
     más lecturas repiten.
     """
     clave = ("todos", str(pdf), indice, round(alto_pt, 2), dpi)
-    if clave in _CACHE_PENT:
-        return _CACHE_PENT[clave]
+    guardado = _CACHE_PENT.get(clave)
+    if guardado is not None:
+        return guardado
 
     cand = _candidatos_pentagramas(pdf, indice, alto_pt, dpi)
     if cand is None or not cand[3]:
@@ -1870,31 +1900,36 @@ def _fuente_de_cabezas(por_fuente: Dict[str, List[Tuple[float, float]]],
                        bandas: List[Tuple[float, float]],
                        espacio: float) -> Optional[str]:
     """
-    La fuente cuyos glifos caen en pasos de medio espacio de un pentagrama.
+    La fuente cuyos glifos se reparten por la rejilla de medio espacio de
+    los pentagramas.
 
     Elegir por mayoría fallaba con letra cantada: hay más sílabas que
-    cabezas. Las cabezas, en cambio, se sientan en líneas o espacios
-    (`(inf - y)` es múltiplo de medio espacio) y cerca de su pentagrama; la
-    letra no. Solo opinan las fuentes con al menos 12 glifos; None si
-    ninguna llega.
+    cabezas. Las cabezas se sientan en líneas o espacios (`(inf - y)` es
+    múltiplo de medio espacio) cerca de su pentagrama, y a muchas alturas
+    distintas, una por nota. La letra puede caer en la rejilla por
+    casualidad, pero toda a la misma altura en cada sistema. Por eso se
+    cuentan casillas distintas ocupadas (pentagrama, paso), no glifos.
+    Solo opinan las fuentes con al menos 12 glifos; None si ninguna ocupa
+    ninguna casilla. Empate: la de más glifos.
     """
     if espacio <= 0:
         return None
     medio = espacio / 2.0
-    mejor, puntos_mejor = None, -1
+    mejor, puntos_mejor = None, (0, 0)
     for fuente, puntos in por_fuente.items():
         if len(puntos) < 12:
             continue
-        cuadran = 0
+        casillas = set()
         for _x, y in puntos:
-            for sup, inf in bandas:
+            for k, (sup, inf) in enumerate(bandas):
                 if sup - 4 * espacio <= y <= inf + 4 * espacio:
                     r = (inf - y) / medio
                     if abs(r - round(r)) <= 0.2:
-                        cuadran += 1
+                        casillas.add((k, round(r)))
                     break
-        if cuadran > puntos_mejor:
-            mejor, puntos_mejor = fuente, cuadran
+        nota = (len(casillas), len(puntos))
+        if casillas and nota > puntos_mejor:
+            mejor, puntos_mejor = fuente, nota
     return mejor
 
 
@@ -1976,8 +2011,8 @@ def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
 
 
 def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
-                         bandas: Optional[List[Tuple[float, float]]] = None,
-                         alto_pt: float = 0.0) -> set:
+                         bandas: Optional[List[Tuple[float, float]]] = None
+                         ) -> set:
     """
     Qué caracteres dibujan las cabezas de nota en esta página.
 
@@ -1986,8 +2021,8 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
     la fuente que más acumule, que es la de música. Los silencios, las
     cifras de compás y las alteraciones son altos y estrechos, y las letras
     del texto no dan esa proporción, así que se caen solas. Con `bandas`
-    (pentagramas de la página sin girar, `(sup, inf)` con y hacia abajo, y
-    `alto_pt` para pasar a esa vista) gana la fuente que cuadra con ellos.
+    (pentagramas de la página en la vista, `(sup, inf)`, como los da
+    `detectar_pentagramas`) gana la fuente que cuadra con ellos.
     """
     if espacio <= 0:
         return set()
@@ -1999,9 +2034,14 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
         return set()
 
     try:
-        tp = doc[pagina].get_textpage()
+        hoja = doc[pagina]
+        giro = hoja.get_rotation() % 360
+        ancho_v, alto_v = hoja.get_size()
+        tp = hoja.get_textpage()
     except Exception:  # noqa: BLE001
         return set()
+    ancho_u, alto_u = ((alto_v, ancho_v) if giro in (90, 270)
+                       else (ancho_v, alto_v))
 
     por_fuente: Dict[str, Counter] = {}
     posiciones: Dict[str, List[Tuple[float, float]]] = {}
@@ -2022,8 +2062,9 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
             _raw.FPDFText_GetFontInfo(tp.raw, i, buf, 128, ctypes.byref(flg))
             fuente = buf.value.decode("latin1", "replace")
             por_fuente.setdefault(fuente, Counter())[ch] += 1
-            posiciones.setdefault(fuente, []).append(
-                ((b[0] + b[2]) / 2.0, alto_pt - (b[1] + b[3]) / 2.0))
+            posiciones.setdefault(fuente, []).append(_a_vista(
+                (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0,
+                giro, ancho_u, alto_u))
     except Exception:  # noqa: BLE001
         return set()
     finally:
@@ -2037,7 +2078,7 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
         return set()
     elegida = (_fuente_de_cabezas({f: posiciones[f] for f in buenas},
                                   bandas, espacio)
-               if bandas and alto_pt > 0 else None)
+               if bandas else None)
     if elegida is None:
         elegida = max(buenas, key=lambda f: sum(buenas[f].values()))
     return set(buenas[elegida])
@@ -2129,7 +2170,7 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
             espacio_pag = ((pent[0][1] - pent[0][0]) / 4.0) if pent else 0.0
             forma: set = _alfabeto_de_cabezas(
                 doc, pagina, espacio_pag,
-                bandas=[(t[0], t[1]) for t in pent], alto_pt=alto_pt)
+                bandas=[(t[0], t[1]) for t in pent])
 
             for k, s in enumerate(en_pagina):
                 sup, inf, izq, der = pent[k]
@@ -2602,6 +2643,12 @@ def _pentagramas_fiables(pentagramas, hallados_imagen, ancho_pt: float,
             return None
         if any(j is not None and abs(hallados_imagen[j][0] - p[0]) > 0.5 * espacio
                for p, j in zip(pentagramas, asign)):
+            return None
+    elif hallados_imagen and len(pentagramas) == 1:
+        # Un solo sistema (última página de una particella): sin recta que
+        # ajustar, pero sí se ve si está donde dice la imagen.
+        if min(abs(h[0] - pentagramas[0][0])
+               for h in hallados_imagen) > 0.5 * espacio:
             return None
     return list(pentagramas)
 

@@ -392,7 +392,7 @@ def _trabajar(tid: str, transpositor: bool, titulo_manual: str,
     finally:
         _cancelaciones.olvidar(tid)
         # Las páginas renderizadas son megas: no se guardan entre trabajos.
-        superponer.limpiar_cache_paginas()
+        superponer.limpiar_cache_paginas(d)
 
 
 def _encolar(t: dict) -> None:

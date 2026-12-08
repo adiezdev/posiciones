@@ -156,6 +156,38 @@ def test_limpiar_cache_suelta_las_paginas(tmp_path):
     assert not S._CACHE_GRIS and not S._CACHE_PENT
 
 
+def test_limpiar_un_trabajo_no_toca_el_de_al_lado(tmp_path):
+    # La API corre dos trabajos a la vez: el que acaba no puede vaciarle la
+    # caché al otro a mitad de página.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from sintetico import Caso
+
+    S.limpiar_cache_paginas()
+    a = Caso(paginas=1).generar(tmp_path / "a")["pdf"]
+    b = Caso(paginas=1).generar(tmp_path / "b")["pdf"]
+    for pdf in (a, b):
+        S.detectar_todos_pentagramas(pdf, 0, 842.0)
+    S.limpiar_cache_paginas(tmp_path / "a")
+    quedan = {k[0] for k in S._CACHE_GRIS} | {k[1] for k in S._CACHE_PENT}
+    assert quedan == {str(b)}, quedan
+
+
+def test_la_cache_de_pentagramas_no_guarda_imagenes(tmp_path):
+    # Las imágenes solo viven en _CACHE_GRIS, que tiene tope; si se colaran
+    # en _CACHE_PENT, un libro de 200 páginas se las quedaría todas.
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from sintetico import Caso
+
+    S.limpiar_cache_paginas()
+    pdf = Caso(paginas=1).generar(tmp_path)["pdf"]
+    S.detectar_todos_pentagramas(pdf, 0, 842.0)
+    S.detectar_pentagramas(pdf, 0, 842.0)
+    for v in S._CACHE_PENT.values():
+        assert not any(isinstance(e, np.ndarray)
+                       for e in (v if isinstance(v, tuple) else ())), type(v)
+
+
 def main() -> None:
     for nombre, f in list(globals().items()):
         if nombre.startswith("test_") and callable(f):

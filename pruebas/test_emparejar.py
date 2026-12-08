@@ -116,6 +116,19 @@ def test_omr_con_un_pentagrama_de_menos_se_acepta_si_cuadra():
     assert S._pentagramas_fiables(omr, img, 596, 842, 4.2) == omr
 
 
+def test_omr_mal_escalado_con_un_solo_pentagrama_se_rechaza():
+    # Última página de una particella: un sistema. Con dos no hay recta que
+    # ajustar, pero sí se ve que no está donde dice la imagen.
+    img = pent([74])
+    omr = pent([74 * 1.064 + 5])
+    assert S._pentagramas_fiables(omr, img, 596, 842, 4.2) is None
+
+
+def test_omr_bueno_con_un_solo_pentagrama_se_acepta():
+    img = pent([74, 132])
+    assert S._pentagramas_fiables(pent([132.5]), img, 596, 842, 4.2) is not None
+
+
 def test_sin_imagen_se_fia_del_omr():
     omr = pent([74, 132])
     assert S._pentagramas_fiables(omr, [], 596, 842, 4.2) == omr
