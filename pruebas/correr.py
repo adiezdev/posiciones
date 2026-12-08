@@ -61,6 +61,10 @@ def main() -> None:
                 ["pruebas/test_altura.py"]):
         fallos.append("test_altura")
 
+    if not paso("sistemas y pentagramas se emparejan por posición",
+                ["pruebas/test_emparejar.py"]):
+        fallos.append("test_emparejar")
+
     if not paso("repaso a mano: corregir no mueve lo demás",
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")

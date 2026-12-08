@@ -91,8 +91,8 @@ def analizar(pdf: Path, musicxml: Path, transpositor: bool = False,
         if "alto_pt" not in f:
             continue
         if len(f.get("pentagramas", [])) != f.get("sistemas_esperados"):
-            libres = superponer.detectar_pentagramas(pdf, f["pagina"],
-                                                     f["alto_pt"])
+            libres = superponer.detectar_todos_pentagramas(
+                pdf, f["pagina"], f["alto_pt"])
             f["pentagramas_libres"] = [list(x) for x in libres]
 
     resumen = _resumir(plano, paginas, estampadas, medido)

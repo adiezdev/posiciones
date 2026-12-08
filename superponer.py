@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
+import bisect
 from collections import Counter
 
 from posiciones import Nota, elegir_posiciones
@@ -130,6 +131,9 @@ class Plano:
     pentagramas_omr: Optional[Dict[int, List[Tuple[float, float, float, float]]]] = None
     # Centros de las cabezas que vio Audiveris, en puntos y por página.
     cabezas_omr: Optional[Dict[int, List[Tuple[float, float]]]] = None
+    # Línea de arriba de cada sistema según Audiveris, en décimos. Con esto
+    # se empareja cada sistema con su pentagrama del PDF por posición.
+    y_sistemas: Optional[Dict[int, float]] = None
 
 
 # --- lectura del MusicXML ---------------------------------------------------
@@ -903,6 +907,7 @@ def preparar(ruta_musicxml, transpositor: bool = False,
         acierto=acierto,
         tramos={i: (s_i["x_ini"], s_i["x_fin"]) for i, s_i in enumerate(sistemas)},
         sistemas_pagina=por_pag,
+        y_sistemas={i: s_i["y"] for i, s_i in enumerate(sistemas)},
         rellenadas=sum(1 for r in registros if r.get("estimada")),
         sin_x=sum(1 for r in registros if r["x"] is None),
         pentagramas_omr=pent_omr,
@@ -1131,6 +1136,235 @@ def _a_pentagramas(lineas: List[float]) -> List[Tuple[float, float]]:
 
 _CACHE_PENT: Dict[tuple, List[Tuple[float, float, float, float]]] = {}
 
+# Cuánto puede equivocarse la escala vertical que declara Audiveris. Medido
+# en PDFs reales llega al 10 %; más allá no es un error de escala, es que
+# estamos emparejando cosas que no se corresponden.
+ESCALA_EMPAREJAR = (0.85, 1.15)
+
+
+def _afinidad(marcas: List[List[float]], cabezas: List[List[float]],
+              espacio: float) -> List[List[float]]:
+    """
+    Cuánto se parece cada sistema del MusicXML a cada pentagrama del PDF.
+
+    `marcas[i]` son las x de las notas del sistema i según Audiveris y
+    `cabezas[j]` las x de las cabezas dibujadas en el pentagrama j. La
+    afinidad es la fracción de notas del sistema que tienen una cabeza
+    debajo. Un sistema sin notas no opina (todo ceros).
+    """
+    tol = 1.2 * espacio
+    salida = []
+    for xs in marcas:
+        fila = []
+        for hs in cabezas:
+            if not xs:
+                fila.append(0.0)
+                continue
+            hs_ord = sorted(hs)
+            con = 0
+            for x in xs:
+                k = bisect.bisect_left(hs_ord, x - tol)
+                if k < len(hs_ord) and hs_ord[k] <= x + tol:
+                    con += 1
+            fila.append(con / len(xs))
+        salida.append(fila)
+    return salida
+
+
+PESO_POSICION = 0.3   # frente a la afinidad, que va de 0 a 1
+
+
+def _emparejar_por_contenido(predichos, sups, afinidad, a, b, paso):
+    """
+    Alineamiento en orden (como el de dos secuencias) que premia que las
+    notas caigan sobre cabezas dibujadas y, en segundo lugar, la cercanía a
+    donde dice Audiveris. Permite saltarse pentagramas y sistemas.
+    """
+    n, m = len(predichos), len(sups)
+
+    def puntos(i, j):
+        cerca = max(0.0, 1.0 - abs(a * predichos[i] + b - sups[j]) / (2.0 * paso))
+        return afinidad[i][j] + PESO_POSICION * cerca
+
+    f = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            mejor = max(f[i - 1][j], f[i][j - 1])
+            p = puntos(i - 1, j - 1)
+            if p > 0:
+                mejor = max(mejor, f[i - 1][j - 1] + p)
+            f[i][j] = mejor
+    asign: List[Optional[int]] = [None] * n
+    i, j = n, m
+    while i > 0 and j > 0:
+        p = puntos(i - 1, j - 1)
+        if p > 0 and abs(f[i][j] - (f[i - 1][j - 1] + p)) < 1e-12:
+            asign[i - 1] = j - 1
+            i, j = i - 1, j - 1
+        elif f[i][j] == f[i - 1][j]:
+            i -= 1
+        else:
+            j -= 1
+    return asign
+
+
+def _emparejar_sistemas(predichos: List[float],
+                        hallados: List[Tuple[float, float, float, float]],
+                        afinidad: Optional[List[List[float]]] = None
+                        ) -> Optional[Tuple[List[Optional[int]], float, float]]:
+    """
+    Qué pentagrama del PDF es cada sistema del MusicXML.
+
+    `predichos` es la línea de arriba de cada sistema de la página según
+    Audiveris, en puntos; `hallados`, los pentagramas medidos en la imagen.
+    No tienen por qué ser los mismos: Audiveris se salta a veces un
+    pentagrama dibujado, o la detección pierde uno. Exigir el mismo número
+    era lo que mandaba la página entera a la escala declarada.
+
+    Se busca la recta y = a·x + b que lleva lo predicho a lo hallado con más
+    parejas: se prueba con dos anclas (una de las tres primeras y una de las
+    tres últimas), se empareja en orden y gana la que más empareja y menos
+    se desvía. Devuelve, por sistema, el índice del pentagrama hallado o
+    None, y la recta para colocar los que no tienen pareja. None si no se
+    puede emparejar de forma creíble.
+
+    La posición sola no siempre decide: si Audiveris se salta un pentagrama
+    y declara los sistemas seguidos, dos asignaciones encajan igual de bien.
+    Con `afinidad` (ver `_afinidad`) manda el contenido: cada sistema va al
+    pentagrama donde están dibujadas sus notas.
+    """
+    n, m = len(predichos), len(hallados)
+    if n < 2 or m < 2:
+        return None
+    sups = [h[0] for h in hallados]
+    pasos = sorted(sups[i + 1] - sups[i] for i in range(m - 1))
+    paso = pasos[len(pasos) // 2]
+    tol = 0.45 * paso
+    if tol <= 0:
+        return None
+    minimo = max(2, -(-6 * n // 10))     # ceil(0.6 n)
+
+    def emparejar(a: float, b: float):
+        asign: List[Optional[int]] = []
+        ultimo, residuo = -1, 0.0
+        for p in predichos:
+            y = a * p + b
+            mejor = None
+            for j in range(ultimo + 1, m):
+                d = abs(sups[j] - y)
+                if d <= tol and (mejor is None or d < mejor[1]):
+                    mejor = (j, d)
+                if sups[j] > y + tol:
+                    break
+            if mejor is None:
+                asign.append(None)
+            else:
+                asign.append(mejor[0])
+                ultimo = mejor[0]
+                residuo += mejor[1]
+        return asign, residuo
+
+    mejor = None
+    primeros = range(min(3, n))
+    ultimos = range(max(n - 3, 0), n)
+    for i1 in primeros:
+        for i2 in ultimos:
+            if i2 <= i1 or predichos[i2] <= predichos[i1]:
+                continue
+            for j1 in range(m):
+                for j2 in range(j1 + 1, m):
+                    a = (sups[j2] - sups[j1]) / (predichos[i2] - predichos[i1])
+                    if not ESCALA_EMPAREJAR[0] <= a <= ESCALA_EMPAREJAR[1]:
+                        continue
+                    b = sups[j1] - a * predichos[i1]
+                    asign, residuo = emparejar(a, b)
+                    cuenta = sum(1 for x in asign if x is not None)
+                    clave = (cuenta, -residuo)
+                    if mejor is None or clave > mejor[0]:
+                        mejor = (clave, asign, a, b)
+
+    hay_contenido = afinidad is not None and any(any(f) for f in afinidad)
+    if mejor is None and not hay_contenido:
+        return None
+    if hay_contenido:
+        a, b = (mejor[2], mejor[3]) if mejor else (1.0, sups[0] - predichos[0])
+        asign = _emparejar_por_contenido(predichos, sups, afinidad, a, b,
+                                         paso)
+        if sum(1 for x in asign if x is not None) < minimo:
+            return None
+    else:
+        if mejor[0][0] < minimo:
+            return None
+        _, asign, a, b = mejor
+
+    # Afinar la recta con todas las parejas, no solo con las dos anclas.
+    pares = [(predichos[i], sups[j]) for i, j in enumerate(asign)
+             if j is not None]
+    recta = _recta(pares)     # (ordenada, pendiente)
+    if recta is not None and ESCALA_EMPAREJAR[0] <= recta[1] <= ESCALA_EMPAREJAR[1]:
+        b, a = recta
+    return asign, a, b
+
+
+def _candidatos_pentagramas(pdf: Path, indice: int, alto_pt: float,
+                            dpi: int = 150):
+    """
+    Todas las lecturas de pentagramas de la página: una por cada franja
+    horizontal y cada umbral de tinta probados, en ese orden.
+
+    Devuelve (imagen, px_por_pt, umbral, [[(sup, inf), ...], ...]) o None.
+    Se guarda en caché porque lo piden varias funciones por página.
+    """
+    clave = ("candidatos", str(pdf), indice, round(alto_pt, 2), dpi)
+    if clave in _CACHE_PENT:
+        return _CACHE_PENT[clave]
+
+    try:
+        import numpy as np
+        import pypdfium2 as pdfium
+    except ImportError:
+        return None
+
+    try:
+        doc = pdfium.PdfDocument(str(pdf))
+        imagen = doc[indice].render(scale=dpi / 72.0).to_pil().convert("L")
+        doc.close()
+    except Exception:  # noqa: BLE001
+        return None
+
+    a = np.asarray(imagen)
+    alto_px, ancho_px = a.shape
+    px_por_pt = alto_px / alto_pt
+    umbral = umbral_tinta(a)
+
+    lecturas: List[List[Tuple[float, float]]] = []
+    for franja in FRANJAS:
+        i, j = int(ancho_px * franja[0]), int(ancho_px * franja[1])
+        # Oscuridad acumulada por fila, SIN binarizar. Binarizar aquí era
+        # el problema: una línea de pentagrama de medio punto que ha pasado
+        # por un escáner sale en gris claro, se queda por encima de
+        # cualquier corte razonable y la página se queda sin pentagramas.
+        # Como después se busca el máximo relativo, da igual lo pálida que
+        # sea la línea mientras sea más oscura que el papel de al lado.
+        tinta = (255 - a[:, i:j].astype(np.int32)).sum(axis=1)
+        if tinta.max() <= 0:
+            continue
+        for fraccion in FRACCIONES:
+            p = _a_pentagramas(_agrupar_lineas(tinta, alto_px, px_por_pt, fraccion))
+            if p:
+                lecturas.append(p)
+
+    salida = (a, px_por_pt, umbral, lecturas)
+    _CACHE_PENT[clave] = salida
+    return salida
+
+
+def _con_extremos(cand, banda: List[Tuple[float, float]]):
+    a, px_por_pt, umbral, _ = cand
+    return [(sup, inf) + _extremos(a, int(sup * px_por_pt),
+                                   int(inf * px_por_pt), px_por_pt, umbral)
+            for sup, inf in banda]
+
 
 def detectar_pentagramas(pdf: Path, indice: int, alto_pt: float,
                          esperados: Optional[int] = None,
@@ -1150,55 +1384,129 @@ def detectar_pentagramas(pdf: Path, indice: int, alto_pt: float,
     if clave in _CACHE_PENT:
         return _CACHE_PENT[clave]
 
-    try:
-        import numpy as np
-        import pypdfium2 as pdfium
-    except ImportError:
+    cand = _candidatos_pentagramas(pdf, indice, alto_pt, dpi)
+    hallado: List[Tuple[float, float, float, float]] = []
+    if cand is not None and cand[3]:
+        lecturas = cand[3]
+        if esperados is None:
+            hallado = _con_extremos(cand, lecturas[0])
+        else:
+            exacta = next((p for p in lecturas if len(p) == esperados), None)
+            if exacta is not None:
+                hallado = _con_extremos(cand, exacta)
+    _CACHE_PENT[clave] = hallado
+    return hallado
+
+
+def _pentagramas_emparejados(todos, en_pagina: List[int],
+                             y_sistemas: Optional[Dict[int, float]],
+                             fy: float,
+                             afinidad: Optional[List[List[float]]] = None
+                             ) -> List[Tuple[float, float, float, float]]:
+    """
+    Un pentagrama por sistema de la página, en el orden de `en_pagina`.
+
+    Los que tienen pareja en el PDF usan la suya; los que no, la posición
+    que les da la recta del emparejamiento, que corrige la escala declarada
+    por Audiveris con las parejas que sí hay. Lista vacía si no se puede.
+    """
+    if not y_sistemas or any(s not in y_sistemas for s in en_pagina):
+        return []
+    predichos = [y_sistemas[s] * fy for s in en_pagina]
+    r = _emparejar_sistemas(predichos, todos, afinidad)
+    if r is None:
+        return []
+    asign, a, b = r
+    suyos = [todos[j] for j in asign if j is not None]
+    mediana = lambda v: sorted(v)[len(v) // 2]
+    alto = mediana([t[1] - t[0] for t in suyos])
+    izq = mediana([t[2] for t in suyos])
+    der = mediana([t[3] for t in suyos])
+    salida = []
+    for p, j in zip(predichos, asign):
+        if j is not None:
+            salida.append(tuple(todos[j]))
+        else:
+            sup = a * p + b
+            salida.append((sup, sup + alto, izq, der))
+    return salida
+
+
+def _afinidad_pagina(pdf: Path, indice: int, giro: int, ancho_pt: float,
+                     alto_pt: float, todos, en_pagina: List[int],
+                     marcas: List[Marca], fx: float
+                     ) -> Optional[List[List[float]]]:
+    """
+    La afinidad de `_afinidad` para una página: las x de las notas de cada
+    sistema (escala de Audiveris, sin afinar) contra las cabezas dibujadas
+    en cada pentagrama. Las cabezas salen de los glifos de texto si la
+    partitura los tiene y, si no, de la imagen. None si no hay cabezas.
+    """
+    if not todos:
+        return None
+    altos = sorted(t[1] - t[0] for t in todos)
+    espacio = altos[len(altos) // 2] / 4.0
+    por_pent: List[List[float]] = [[] for _ in todos]
+    glifos = _cabezas_texto(pdf, indice, giro, ancho_pt, alto_pt, espacio)
+    if glifos:
+        for hx, hy in glifos:
+            # Al pentagrama más cercano en vertical, si no está lejísimos.
+            k = min(range(len(todos)),
+                    key=lambda k: abs(hy - (todos[k][0] + todos[k][1]) / 2))
+            if abs(hy - (todos[k][0] + todos[k][1]) / 2) <= 6.0 * espacio:
+                por_pent[k].append(hx)
+    else:
+        imagen = _cabezas_imagen(pdf, indice, todos, ancho_pt, alto_pt)
+        for k, cabezas in imagen.items():
+            por_pent[k] = [hx for hx, _hy in cabezas]
+    if not any(por_pent):
+        return None
+    xs = [[m.x * fx for m in marcas if m.sistema == s] for s in en_pagina]
+    return _afinidad(xs, por_pent, espacio)
+
+
+def detectar_todos_pentagramas(pdf: Path, indice: int, alto_pt: float,
+                               dpi: int = 150
+                               ) -> List[Tuple[float, float, float, float]]:
+    """
+    Todos los pentagramas de la página, juntando lo que ve cada lectura.
+
+    Una sola franja o un solo umbral se dejan pentagramas: el que tiene
+    notas agudas que tapan la franja central, el que un texto oscurece...
+    Y Audiveris no siempre los lee todos, así que tampoco sirve pedir un
+    número exacto. Aquí se une lo de todas las lecturas: un pentagrama es
+    de verdad si alguna lo ve con sus cinco líneas regulares. Cuando varias
+    lo ven algo corrido (una línea adicional pegada), gana la posición que
+    más lecturas repiten.
+    """
+    clave = ("todos", str(pdf), indice, round(alto_pt, 2), dpi)
+    if clave in _CACHE_PENT:
+        return _CACHE_PENT[clave]
+
+    cand = _candidatos_pentagramas(pdf, indice, alto_pt, dpi)
+    if cand is None or not cand[3]:
+        _CACHE_PENT[clave] = []
         return []
 
-    try:
-        doc = pdfium.PdfDocument(str(pdf))
-        imagen = doc[indice].render(scale=dpi / 72.0).to_pil().convert("L")
-        doc.close()
-    except Exception:  # noqa: BLE001
-        return []
-
-    a = np.asarray(imagen)
-    alto_px, ancho_px = a.shape
-    px_por_pt = alto_px / alto_pt
-    umbral = umbral_tinta(a)
-
-    candidatos: List[List[Tuple[float, float]]] = []
-    for franja in FRANJAS:
-        i, j = int(ancho_px * franja[0]), int(ancho_px * franja[1])
-        # Oscuridad acumulada por fila, SIN binarizar. Binarizar aquí era
-        # el problema: una línea de pentagrama de medio punto que ha pasado
-        # por un escáner sale en gris claro, se queda por encima de
-        # cualquier corte razonable y la página se queda sin pentagramas.
-        # Como después se busca el máximo relativo, da igual lo pálida que
-        # sea la línea mientras sea más oscura que el papel de al lado.
-        tinta = (255 - a[:, i:j].astype(np.int32)).sum(axis=1)
-        if tinta.max() <= 0:
+    todos = sorted(b for p in cand[3] for b in p)
+    altos = sorted(inf - sup for sup, inf in todos)
+    alto = altos[len(altos) // 2]
+    grupos: List[List[Tuple[float, float]]] = []
+    for b in todos:
+        if not 0.77 * alto <= b[1] - b[0] <= 1.3 * alto:
             continue
-        for fraccion in FRACCIONES:
-            p = _a_pentagramas(_agrupar_lineas(tinta, alto_px, px_por_pt, fraccion))
-            if not p:
-                continue
-            if esperados is not None and len(p) == esperados:
-                hallado = [(sup, inf) + _extremos(a, int(sup * px_por_pt),
-                                                  int(inf * px_por_pt),
-                                                  px_por_pt, umbral)
-                           for sup, inf in p]
-                _CACHE_PENT[clave] = hallado
-                return hallado
-            candidatos.append(
-                [(sup, inf) + _extremos(a, int(sup * px_por_pt),
-                                        int(inf * px_por_pt), px_por_pt,
-                                        umbral)
-                 for sup, inf in p])
+        if grupos and b[0] - grupos[-1][0][0] < 0.6 * alto:
+            grupos[-1].append(b)
+        else:
+            grupos.append([b])
 
-    hallado = ([] if esperados is not None
-               else (candidatos[0] if candidatos else []))
+    elegidos = []
+    for g in grupos:
+        votos = Counter((round(sup * 2) / 2, round(inf * 2) / 2) for sup, inf in g)
+        sup, inf = max(votos.items(), key=lambda kv: (kv[1], -kv[0][0]))[0]
+        elegidos.append((sup, inf))
+
+    hallado = _con_extremos(cand, elegidos)
     _CACHE_PENT[clave] = hallado
     return hallado
 
@@ -2312,6 +2620,20 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                 pentagramas = detectar_pentagramas(pdf_original, indice,
                                                    alto_pt,
                                                    esperados=len(en_pagina))
+            # Todos los pentagramas dibujados, los lea Audiveris o no. Si hay
+            # más que sistemas, un subconjunto del tamaño exacto es pura
+            # casualidad; y si no cuadra, antes se caía a la escala
+            # declarada. En los dos casos se empareja por posición.
+            todos = detectar_todos_pentagramas(pdf_original, indice, alto_pt)
+            if origen_pent != "omr" and (len(pentagramas) != len(en_pagina)
+                                         or len(todos) > len(en_pagina)):
+                emparejados = _pentagramas_emparejados(
+                    todos, en_pagina, plano.y_sistemas, fy,
+                    _afinidad_pagina(pdf_original, indice, giro, ancho_pt,
+                                     alto_pt, todos, en_pagina, marcas, fx))
+                if emparejados:
+                    pentagramas = emparejados
+                    origen_pent = "emparejado"
 
             if ficha is not None:
                 ficha.update({
@@ -2328,7 +2650,10 @@ def estampar(pdf_original: Path, pdf_salida: Path, plano: Plano,
                 medido = True
                 for k, s in enumerate(en_pagina):
                     sup, inf, izq, der = pentagramas[k]
-                    siguiente = pentagramas[k + 1][0] if k + 1 < len(pentagramas) else None
+                    # El de debajo de verdad, aunque Audiveris no lo leyera.
+                    siguiente = min((t[0] for t in list(todos) + list(pentagramas)
+                                     if t[0] > inf + 0.5 * (inf - sup)),
+                                    default=None)
                     hueco = (siguiente - inf) if siguiente else (inf - sup) * 1.6
                     alturas[s] = inf + hueco * fraccion_hueco
 
