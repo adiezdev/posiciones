@@ -89,6 +89,10 @@ def main() -> None:
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")
 
+    if not paso("el PDF subido no pisa los archivos de trabajo",
+                ["pruebas/test_subida.py"]):
+        fallos.append("test_subida")
+
     if not paso("pdfium desde varios hilos no tumba el proceso",
                 ["pruebas/test_pdfium_hilos.py"]):
         fallos.append("test_pdfium_hilos")

@@ -73,6 +73,10 @@ app = FastAPI(title="Posiciones de trombón", version="3.0")
 # tres reconocimientos simultáneos tardan más en total que tres seguidos.
 PARALELOS = max(1, int(os.environ.get("TRABAJOS_PARALELOS", "2")))
 
+# El PDF subido se guarda siempre con este nombre. Con el del usuario, una
+# partitura llamada "resultado.pdf" se pisaba con su propio resultado.
+ORIGINAL = "original.pdf"
+
 _pool = ThreadPoolExecutor(max_workers=PARALELOS)
 _lock = threading.Lock()
 
@@ -485,9 +489,9 @@ async def crear(
     tid = uuid.uuid4().hex[:12]
     d = DATOS / tid
     d.mkdir(parents=True)
-    (d / nombre).write_bytes(contenido)
+    (d / ORIGINAL).write_bytes(contenido)
 
-    _guardar(tid, id=tid, nombre=nombre, archivo=nombre, estado="en_cola",
+    _guardar(tid, id=tid, nombre=nombre, archivo=ORIGINAL, estado="en_cola",
              transpositor=transpositor, orientacion=orientacion,
              sin_reguladores=sin_reguladores,
              criterio=criterio, lectura=lectura, rescatar=rescatar,

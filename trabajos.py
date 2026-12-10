@@ -193,7 +193,9 @@ def paquete_reconocimiento(carpeta_trabajo: Path, destino: Path) -> bool:
         pass
     with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
         if original is not None:
-            z.write(original, arcname=original.name)
+            # Con el nombre que le puso el usuario, no el interno. Los
+            # trabajos antiguos no distinguían: `nombre` y `archivo` coinciden.
+            z.write(original, arcname=Path(datos.get("nombre") or original.name).name)
         for p in leidos:
             z.write(p, arcname=str(p.relative_to(carpeta_trabajo)))
     return True

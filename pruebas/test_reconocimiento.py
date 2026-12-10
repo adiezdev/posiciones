@@ -41,6 +41,17 @@ def test_empaqueta_original_musicxml_y_omr():
                        "export/libro.omr"}, nombres
 
 
+def test_el_original_va_con_el_nombre_del_usuario():
+    d = _trabajo()
+    (d / "1578.pdf").rename(d / "original.pdf")
+    (d / "estado.json").write_text(json.dumps(
+        {"id": "abcdef012345", "archivo": "original.pdf",
+         "nombre": "1578.pdf"}), encoding="utf-8")
+    destino = d.parent / "reco.zip"
+    assert T.paquete_reconocimiento(d, destino) is True
+    assert "1578.pdf" in zipfile.ZipFile(destino).namelist()
+
+
 def test_sin_reconocimiento_no_hay_paquete():
     d = _trabajo(con_export=False)
     destino = d.parent / "reco.zip"
