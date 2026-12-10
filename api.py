@@ -710,7 +710,10 @@ async def guardar_revision(tid: str, hoja: dict = Body(...)) -> dict:
     base = _base_pdf(tid, datos)
     anterior = _hoja(tid)
 
-    limpia = _validar_hoja(hoja, anterior)
+    try:
+        limpia = superponer.revisar_hoja(hoja, anterior)
+    except ValueError as e:
+        raise HTTPException(422, "La revisión no se ha guardado: %s" % e)
     d = _dir(tid)
     (d / "marcas.json").write_text(json.dumps(limpia, ensure_ascii=False),
                                    encoding="utf-8")
@@ -722,46 +725,6 @@ async def guardar_revision(tid: str, hoja: dict = Body(...)) -> dict:
                          if not n.get("a_mano")
                          and n.get("confianza", 1.0) < superponer.CONFIANZA_DUDOSA))
     return {"notas": puestas, "corregidas": a_mano}
-
-
-def _validar_hoja(hoja: dict, anterior: dict) -> dict:
-    """
-    Se fía de las correcciones, pero no de la geometría.
-
-    El navegador puede mandar los números que quiera y donde quiera dentro
-    de la página, que es justo el sentido de poder corregir a mano. Lo que
-    no puede es cambiar el tamaño de la hoja ni inventarse páginas: eso se
-    coge de lo que ya había.
-    """
-    paginas_previas = {p["pagina"]: p for p in anterior.get("paginas", [])}
-    salida = []
-    for pag in hoja.get("paginas", []):
-        previa = paginas_previas.get(pag.get("pagina"))
-        if previa is None:
-            continue
-        numeros = []
-        for n in (pag.get("numeros") or [])[:4000]:
-            texto = str(n.get("texto") or "").strip()[:4]
-            if not texto:
-                continue    # borrar un número es dejarlo sin texto
-            try:
-                x, y = float(n["x"]), float(n["y"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if not (0 <= x <= previa["ancho_pt"] and 0 <= y <= previa["alto_pt"]):
-                continue
-            numeros.append({
-                "x": round(x, 2), "y": round(y, 2), "texto": texto,
-                "sistema": int(n.get("sistema", 0)),
-                "confianza": min(max(float(n.get("confianza", 1.0)), 0.0), 1.0),
-                "cuerpo": round(float(n.get("cuerpo") or 0.0), 2),
-                "estimada": bool(n.get("estimada")),
-                "a_mano": bool(n.get("a_mano")),
-            })
-        nueva = dict(previa)
-        nueva["numeros"] = numeros
-        salida.append(nueva)
-    return {"version": anterior.get("version", 1), "paginas": salida}
 
 
 @app.get("/api/trabajos/{tid}/reconocimiento")

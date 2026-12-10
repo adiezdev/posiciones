@@ -105,5 +105,30 @@ def main() -> None:
           "El que se quitó era un '%s'." % (puestas, quitado["texto"]))
 
 
+def revision_parcial() -> None:
+    """Callarse una página no la borra, y una petición rota no toca nada."""
+    def pagina(i):
+        return {"pagina": i, "ancho_pt": 595.0, "alto_pt": 842.0,
+                "numeros": [{"x": 100.0, "y": 100.0, "texto": str(i + 1)}]}
+    anterior = {"version": 1, "paginas": [pagina(0), pagina(1)]}
+
+    solo_la_segunda = S.revisar_hoja(
+        {"paginas": [{"pagina": 1, "numeros": []}]}, anterior)
+    assert solo_la_segunda["paginas"][0] == anterior["paginas"][0], \
+        "la página que no venía en la petición se ha perdido"
+    assert solo_la_segunda["paginas"][1]["numeros"] == [], \
+        "mandar una página sin números es vaciarla"
+
+    for rota in ({}, {"paginas": None}, {"paginas": [{"pagina": 7, "numeros": []}]},
+                 {"paginas": [{"pagina": 0}]}, {"paginas": ["0"]}):
+        try:
+            S.revisar_hoja(rota, anterior)
+        except ValueError:
+            continue
+        raise AssertionError("%r debería rechazarse" % (rota,))
+    print("OK: lo que no se manda se conserva; lo mal formado se rechaza.")
+
+
 if __name__ == "__main__":
+    revision_parcial()
     main()

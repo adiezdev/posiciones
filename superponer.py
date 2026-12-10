@@ -2639,6 +2639,57 @@ def hoja_de_marcas(diag: List[dict]) -> dict:
     return {"version": 1, "paginas": paginas}
 
 
+def revisar_hoja(hoja: dict, anterior: dict) -> dict:
+    """
+    La hoja de marcas con las correcciones del repaso a mano.
+
+    Se fía de las correcciones, pero no de la geometría. El navegador puede
+    mandar los números que quiera y donde quiera dentro de la página, que es
+    justo el sentido de poder corregir a mano. Lo que no puede es cambiar el
+    tamaño de la hoja ni inventarse páginas: eso se coge de lo que ya había.
+
+    Una página que no viene se queda como estaba: callarse una página no es
+    borrarla. Para vaciarla se manda con `numeros: []`. Si la petición está
+    mal formada, ValueError y no se toca nada.
+    """
+    paginas = hoja.get("paginas") if isinstance(hoja, dict) else None
+    if not isinstance(paginas, list):
+        raise ValueError("falta la lista de páginas")
+    previas = {p["pagina"]: p for p in anterior.get("paginas", [])}
+    corregidas: Dict[int, dict] = {}
+    for pag in paginas:
+        if (not isinstance(pag, dict) or not isinstance(pag.get("pagina"), int)
+                or pag["pagina"] not in previas):
+            raise ValueError("una de las páginas no existe en este trabajo")
+        if not isinstance(pag.get("numeros"), list):
+            raise ValueError("la página %s no trae su lista de números"
+                             % pag["pagina"])
+        previa = previas[pag["pagina"]]
+        numeros = []
+        for n in pag["numeros"][:4000]:
+            texto = str(n.get("texto") or "").strip()[:4]
+            if not texto:
+                continue    # borrar un número es dejarlo sin texto
+            try:
+                x, y = float(n["x"]), float(n["y"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (0 <= x <= previa["ancho_pt"] and 0 <= y <= previa["alto_pt"]):
+                continue
+            numeros.append({
+                "x": round(x, 2), "y": round(y, 2), "texto": texto,
+                "sistema": int(n.get("sistema", 0)),
+                "confianza": min(max(float(n.get("confianza", 1.0)), 0.0), 1.0),
+                "cuerpo": round(float(n.get("cuerpo") or 0.0), 2),
+                "estimada": bool(n.get("estimada")),
+                "a_mano": bool(n.get("a_mano")),
+            })
+        corregidas[pag["pagina"]] = dict(previa, numeros=numeros)
+    return {"version": anterior.get("version", 1),
+            "paginas": [corregidas.get(p["pagina"], p)
+                        for p in anterior.get("paginas", [])]}
+
+
 def plano_sistemas(ficha: dict) -> List[int]:
     """Qué sistemas hay en esta página, en el mismo orden que sus bandas."""
     vistos = []
