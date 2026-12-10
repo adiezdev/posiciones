@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+import pdfium_seguro
+
 # Por debajo de esto no merece la pena tocar nada: el remedio (volver a
 # rasterizar la página) cuesta más que la enfermedad.
 INCLINACION_MINIMA = 0.20     # grados
@@ -190,38 +192,32 @@ def analizar(pdf: Path, dpi: int = 150) -> Informe:
 
     try:
         import numpy as np
-        import pypdfium2 as pdfium
+        paginas = pdfium_seguro.contar_paginas(pdf)
     except ImportError:
         return informe
-
-    try:
-        doc = pdfium.PdfDocument(str(pdf))
     except Exception as e:  # noqa: BLE001
         informe.aviso = "No se ha podido abrir el PDF para mirarlo: %s" % e
         return informe
 
-    try:
-        for i in range(len(doc)):
-            pag = Pagina(numero=i)
-            if i < len(lector.pages):
-                pag.con_texto = _tiene_texto(lector.pages[i])
-                pag.con_imagen = _tiene_imagen_grande(lector.pages[i])
-            try:
-                imagen = doc[i].render(scale=dpi / 72.0).to_pil().convert("L")
-            except Exception:  # noqa: BLE001
-                informe.paginas.append(pag)
-                continue
-            if imagen.width > ANCHO_ANALISIS:
-                alto = int(imagen.height * ANCHO_ANALISIS / imagen.width)
-                imagen = imagen.resize((ANCHO_ANALISIS, alto))
-            pag.inclinacion = medir_inclinacion(np.asarray(imagen))
-            # Escaneo = una imagen que ocupa la hoja y nada de texto encima.
-            # Solo en ese caso se puede rasterizar para enderezar sin perder
-            # nada, porque ya era una imagen.
-            pag.escaneo = pag.con_imagen and not pag.con_texto
+    for i in range(paginas):
+        pag = Pagina(numero=i)
+        if i < len(lector.pages):
+            pag.con_texto = _tiene_texto(lector.pages[i])
+            pag.con_imagen = _tiene_imagen_grande(lector.pages[i])
+        try:
+            imagen = pdfium_seguro.renderizar(pdf, i, dpi / 72.0)
+        except Exception:  # noqa: BLE001
             informe.paginas.append(pag)
-    finally:
-        doc.close()
+            continue
+        if imagen.width > ANCHO_ANALISIS:
+            alto = int(imagen.height * ANCHO_ANALISIS / imagen.width)
+            imagen = imagen.resize((ANCHO_ANALISIS, alto))
+        pag.inclinacion = medir_inclinacion(np.asarray(imagen))
+        # Escaneo = una imagen que ocupa la hoja y nada de texto encima.
+        # Solo en ese caso se puede rasterizar para enderezar sin perder
+        # nada, porque ya era una imagen.
+        pag.escaneo = pag.con_imagen and not pag.con_texto
+        informe.paginas.append(pag)
 
     return informe
 
@@ -290,46 +286,44 @@ def _enderezar(origen: Path, destino: Path, informe: Informe,
     pentagramas, estampado— trabaja sobre la página ya derecha y no hay que
     deshacer ningún giro más adelante.
     """
-    import pypdfium2 as pdfium
     from PIL import Image
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen import canvas
 
-    doc = pdfium.PdfDocument(str(origen))
-    try:
-        lienzo = None
-        for i in range(len(doc)):
+    lienzo = None
+    for i in range(pdfium_seguro.contar_paginas(origen)):
+        # Se abre por página para no tener el candado cogido mientras
+        # se gira y se dibuja.
+        with pdfium_seguro.abrir(origen) as doc:
             pagina = doc[i]
             ancho_pt = pagina.get_width()
             alto_pt = pagina.get_height()
-            imagen = pagina.render(scale=dpi / 72.0).to_pil().convert("L")
+            imagen = pdfium_seguro.imagen(pagina, dpi / 72.0, "L")
 
-            grados = 0.0
-            if i < len(informe.paginas):
-                p = informe.paginas[i]
-                if p.escaneo and INCLINACION_MINIMA <= abs(p.inclinacion) \
-                        <= INCLINACION_MAXIMA:
-                    grados = p.inclinacion
-            if grados:
-                # `medir_inclinacion` devuelve la pendiente que hay que
-                # compensar en su propio sistema de coordenadas (y hacia
-                # abajo), que es el contrario al de PIL. Girar con el signo
-                # equivocado no deja la página igual: la tuerce el doble.
-                imagen = imagen.rotate(grados, resample=Image.BICUBIC,
-                                       expand=False, fillcolor=255)
+        grados = 0.0
+        if i < len(informe.paginas):
+            p = informe.paginas[i]
+            if p.escaneo and INCLINACION_MINIMA <= abs(p.inclinacion) \
+                    <= INCLINACION_MAXIMA:
+                grados = p.inclinacion
+        if grados:
+            # `medir_inclinacion` devuelve la pendiente que hay que
+            # compensar en su propio sistema de coordenadas (y hacia
+            # abajo), que es el contrario al de PIL. Girar con el signo
+            # equivocado no deja la página igual: la tuerce el doble.
+            imagen = imagen.rotate(grados, resample=Image.BICUBIC,
+                                   expand=False, fillcolor=255)
 
-            if lienzo is None:
-                lienzo = canvas.Canvas(str(destino),
-                                       pagesize=(ancho_pt, alto_pt))
-            else:
-                lienzo.setPageSize((ancho_pt, alto_pt))
-            lienzo.drawImage(ImageReader(imagen), 0, 0,
-                             width=ancho_pt, height=alto_pt)
-            lienzo.showPage()
-        if lienzo is not None:
-            lienzo.save()
-    finally:
-        doc.close()
+        if lienzo is None:
+            lienzo = canvas.Canvas(str(destino),
+                                   pagesize=(ancho_pt, alto_pt))
+        else:
+            lienzo.setPageSize((ancho_pt, alto_pt))
+        lienzo.drawImage(ImageReader(imagen), 0, 0,
+                         width=ancho_pt, height=alto_pt)
+        lienzo.showPage()
+    if lienzo is not None:
+        lienzo.save()
 
 
 def main() -> None:

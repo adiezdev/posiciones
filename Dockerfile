@@ -72,7 +72,7 @@ ENV GIT_SHA=${GIT_SHA} \
 
 COPY posiciones.py anotar.py validar.py partitura.py estilo.py \
      superponer.py api.py omr.py normalizar.py trabajos.py \
-     cancelacion.py depurar.py metricas.py ./
+     cancelacion.py depurar.py metricas.py pdfium_seguro.py ./
 COPY static ./static
 
 EXPOSE 8000

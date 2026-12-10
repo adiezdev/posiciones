@@ -89,6 +89,10 @@ def main() -> None:
                 ["pruebas/test_revision.py"]):
         fallos.append("test_revision")
 
+    if not paso("pdfium desde varios hilos no tumba el proceso",
+                ["pruebas/test_pdfium_hilos.py"]):
+        fallos.append("test_pdfium_hilos")
+
     if args.actualizar_base:
         if not paso("midiendo y guardando la nueva base",
                     ["metricas.py", "--sinteticos", "--json", str(BASE)]):

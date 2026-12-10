@@ -42,6 +42,7 @@ import estilo
 import normalizar
 import omr
 import partitura
+import pdfium_seguro
 import superponer
 import trabajos
 from anotar import anotar as anotar_score
@@ -682,19 +683,14 @@ def revision(tid: str) -> dict:
 @app.get("/api/trabajos/{tid}/pagina/{numero}.png")
 def pagina_png(tid: str, numero: int, escala: float = 1.5):
     """La página sin números, para pintar encima en el navegador."""
-    import pypdfium2 as pdfium
-
     datos = _leer(tid)
     base = _base_pdf(tid, datos)
     escala = min(max(escala, 0.5), 4.0)
 
-    doc = pdfium.PdfDocument(str(base))
     try:
-        if not 0 <= numero < len(doc):
-            raise HTTPException(404, "Esa página no existe")
-        imagen = doc[numero].render(scale=escala).to_pil()
-    finally:
-        doc.close()
+        imagen = pdfium_seguro.renderizar(base, numero, escala, "RGB")
+    except IndexError:
+        raise HTTPException(404, "Esa página no existe")
 
     tmp = Path(tempfile.mkdtemp(prefix="pag-"))
     destino = tmp / f"{numero}.png"

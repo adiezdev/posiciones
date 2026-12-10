@@ -25,6 +25,7 @@ import bisect
 import threading
 from collections import Counter, OrderedDict
 
+import pdfium_seguro
 from posiciones import Nota, elegir_posiciones
 
 # Un pentagrama de cinco líneas mide cuatro espacios, y un espacio son diez
@@ -1431,7 +1432,6 @@ def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
     """
     try:
         import numpy as np
-        import pypdfium2 as pdfium
     except ImportError:
         return None
     try:
@@ -1445,11 +1445,7 @@ def _pagina_gris(pdf: Path, indice: int, dpi: int = 150):
             _CACHE_GRIS.move_to_end(clave)
             return a
     try:
-        doc = pdfium.PdfDocument(str(pdf))
-        try:
-            imagen = doc[indice].render(scale=dpi / 72.0).to_pil().convert("L")
-        finally:
-            doc.close()
+        imagen = pdfium_seguro.renderizar(pdf, indice, dpi / 72.0)
     except Exception:  # noqa: BLE001
         return None
     a = np.asarray(imagen)
@@ -2121,13 +2117,6 @@ def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
     gana la fuente cuyos glifos cuadran con ellos; sin ellas, la que más
     glifos así acumula.
     """
-    try:
-        import ctypes
-
-        import pypdfium2 as pdfium
-        from pypdfium2 import raw as _raw
-    except ImportError:
-        return None
     if espacio <= 0:
         return None
 
@@ -2136,30 +2125,23 @@ def _cabezas_texto(pdf: Path, indice: int, giro: int, ancho_pt: float,
     else:
         ancho_u, alto_u = ancho_pt, alto_pt
 
-    try:
-        tp = pdfium.PdfDocument(str(pdf))[indice].get_textpage()
-    except Exception:  # noqa: BLE001
-        return None
-
     por_fuente: Dict[str, List[Tuple[float, float]]] = {}
     try:
-        for i in range(tp.count_chars()):
-            b = tp.get_charbox(i)
-            w, h = b[2] - b[0], b[3] - b[1]
-            if h <= 0 or not (CABEZA_ALTO_MIN * espacio <= h
-                              <= CABEZA_ALTO_MAX * espacio):
-                continue
-            if not CABEZA_RAZON_MIN <= w / h <= CABEZA_RAZON_MAX:
-                continue
-            buf = ctypes.create_string_buffer(128)
-            flg = ctypes.c_int()
-            _raw.FPDFText_GetFontInfo(tp.raw, i, buf, 128, ctypes.byref(flg))
-            fuente = buf.value.decode("latin1", "replace")
-            por_fuente.setdefault(fuente, []).append(_a_vista(
-                (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0,
-                giro, ancho_u, alto_u))
-    finally:
-        tp.close()
+        with pdfium_seguro.abrir(pdf) as doc:
+            tp = doc[indice].get_textpage()
+            for i in range(tp.count_chars()):
+                b = tp.get_charbox(i)
+                w, h = b[2] - b[0], b[3] - b[1]
+                if h <= 0 or not (CABEZA_ALTO_MIN * espacio <= h
+                                  <= CABEZA_ALTO_MAX * espacio):
+                    continue
+                if not CABEZA_RAZON_MIN <= w / h <= CABEZA_RAZON_MAX:
+                    continue
+                por_fuente.setdefault(pdfium_seguro.fuente(tp, i), []).append(
+                    _a_vista((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0,
+                             giro, ancho_u, alto_u))
+    except Exception:  # noqa: BLE001
+        return None
 
     grupos = {f: v for f, v in por_fuente.items() if len(v) >= 12}
     if not grupos:
@@ -2183,14 +2165,10 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
     del texto no dan esa proporción, así que se caen solas. Con `bandas`
     (pentagramas de la página en la vista, `(sup, inf)`, como los da
     `detectar_pentagramas`) gana la fuente que cuadra con ellos.
+
+    `doc` viene de `pdfium_seguro.abrir` y se usa dentro de ese bloque.
     """
     if espacio <= 0:
-        return set()
-    try:
-        import ctypes
-
-        from pypdfium2 import raw as _raw
-    except ImportError:
         return set()
 
     try:
@@ -2217,10 +2195,7 @@ def _alfabeto_de_cabezas(doc, pagina: int, espacio: float,
             ch = tp.get_text_range(i, 1)
             if not ch or not ch.strip():
                 continue
-            buf = ctypes.create_string_buffer(128)
-            flg = ctypes.c_int()
-            _raw.FPDFText_GetFontInfo(tp.raw, i, buf, 128, ctypes.byref(flg))
-            fuente = buf.value.decode("latin1", "replace")
+            fuente = pdfium_seguro.fuente(tp, i)
             por_fuente.setdefault(fuente, Counter())[ch] += 1
             posiciones.setdefault(fuente, []).append(_a_vista(
                 (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0,
@@ -2280,7 +2255,6 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
     """
     try:
         import numpy as np
-        import pypdfium2 as pdfium
         from pypdf import PdfReader
     except ImportError:
         return []
@@ -2288,325 +2262,323 @@ def _fantasmas(pdf: Path, registros: List[dict], descansos: List[dict],
         return []
 
     lector = PdfReader(str(pdf))
-    doc = pdfium.PdfDocument(str(pdf))
     salida: List[Tuple[int, dict]] = []
-    try:
-        for pagina in range(min(len(lector.pages), len(doc))):
-            en_pagina = sistemas_pagina.get(pagina)
-            if not en_pagina:
-                continue
-            pag = lector.pages[pagina]
-            caja = pag.cropbox or pag.mediabox
-            ancho_pt, alto_pt = float(caja.width), float(caja.height)
-            rotado = int(pag.get("/Rotate") or 0) % 180 == 90
-            if rotado:
-                ancho_pt, alto_pt = alto_pt, ancho_pt
+    paginas = min(len(lector.pages), pdfium_seguro.contar_paginas(pdf))
+    for pagina in range(paginas):
+        en_pagina = sistemas_pagina.get(pagina)
+        if not en_pagina:
+            continue
+        pag = lector.pages[pagina]
+        caja = pag.cropbox or pag.mediabox
+        ancho_pt, alto_pt = float(caja.width), float(caja.height)
+        rotado = int(pag.get("/Rotate") or 0) % 180 == 90
+        if rotado:
+            ancho_pt, alto_pt = alto_pt, ancho_pt
 
-            # Texto visible: sirve para vetar silencios, cifras y demás blobs
-            # que se parecen a una cabeza. Con rotación no traducimos bien las
-            # coordenadas y dejamos el comportamiento de antes.
-            glifos = [] if rotado else _texto_pagina(
-                lector, pagina, alto_pt,
-                float(caja.left), float(caja.top))
+        # Texto visible: sirve para vetar silencios, cifras y demás blobs
+        # que se parecen a una cabeza. Con rotación no traducimos bien las
+        # coordenadas y dejamos el comportamiento de antes.
+        glifos = [] if rotado else _texto_pagina(
+            lector, pagina, alto_pt,
+            float(caja.left), float(caja.top))
 
-            pent = detectar_pentagramas(pdf, pagina, alto_pt,
-                                        esperados=len(en_pagina))
-            if len(pent) != len(en_pagina):
-                continue    # sin medición fiable no inventamos nada
-            a = _pagina_gris(pdf, pagina, 150)
-            if a is None:
-                continue
-            escala_x = a.shape[1] / ancho_pt
-            escala_y = a.shape[0] / alto_pt
-            fx = ancho_pt / ancho_pagina
+        pent = detectar_pentagramas(pdf, pagina, alto_pt,
+                                    esperados=len(en_pagina))
+        if len(pent) != len(en_pagina):
+            continue    # sin medición fiable no inventamos nada
+        a = _pagina_gris(pdf, pagina, 150)
+        if a is None:
+            continue
+        escala_x = a.shape[1] / ancho_pt
+        escala_y = a.shape[0] / alto_pt
+        fx = ancho_pt / ancho_pagina
 
-            # Alfabeto de cabeza de toda la página: qué caracteres se usan
-            # para dibujar las cabezas de nota (œ, ˙, w... según la fuente).
-            #
-            # Antes esto exigía que la fuente se llamara "Opus" y que el
-            # glifo midiera entre 4,3 y 6,3 puntos. Opus es la de Sibelius:
-            # con MuseScore, Finale o Dorico la lista salía vacía, y con un
-            # pentagrama de otro tamaño también. Sin esa lista no hay forma
-            # de saber cuántas notas hay dibujadas, y entonces el rescate se
-            # inventa duplicados sobre notas que ya tenían su número.
-            #
-            # Ahora no se mira el nombre de nada: una cabeza es un glifo tan
-            # alto como un espacio de pentagrama y más o menos cuadrado, y
-            # la fuente buena es la que más acumula. Vale para cualquier
-            # editor y cualquier tamaño de pentagrama.
-            espacio_pag = ((pent[0][1] - pent[0][0]) / 4.0) if pent else 0.0
+        # Alfabeto de cabeza de toda la página: qué caracteres se usan
+        # para dibujar las cabezas de nota (œ, ˙, w... según la fuente).
+        #
+        # Antes esto exigía que la fuente se llamara "Opus" y que el
+        # glifo midiera entre 4,3 y 6,3 puntos. Opus es la de Sibelius:
+        # con MuseScore, Finale o Dorico la lista salía vacía, y con un
+        # pentagrama de otro tamaño también. Sin esa lista no hay forma
+        # de saber cuántas notas hay dibujadas, y entonces el rescate se
+        # inventa duplicados sobre notas que ya tenían su número.
+        #
+        # Ahora no se mira el nombre de nada: una cabeza es un glifo tan
+        # alto como un espacio de pentagrama y más o menos cuadrado, y
+        # la fuente buena es la que más acumula. Vale para cualquier
+        # editor y cualquier tamaño de pentagrama.
+        espacio_pag = ((pent[0][1] - pent[0][0]) / 4.0) if pent else 0.0
+        with pdfium_seguro.abrir(pdf) as doc:
             forma: set = _alfabeto_de_cabezas(
                 doc, pagina, espacio_pag,
                 bandas=[(t[0], t[1]) for t in pent])
 
-            for k, s in enumerate(en_pagina):
-                sup, inf, izq, der = pent[k]
-                espacio = (inf - sup) / 4.0
-                if espacio <= 0:
+        for k, s in enumerate(en_pagina):
+            sup, inf, izq, der = pent[k]
+            espacio = (inf - sup) / 4.0
+            if espacio <= 0:
+                continue
+            tramo = (sistemas[s]["x_ini"], sistemas[s]["x_fin"])
+            factor = 0.0
+            if tramo[1] > tramo[0] and der > izq:
+                f = (der - izq) / (tramo[1] - tramo[0])
+                if 0.8 <= f / fx <= 1.25:
+                    factor = f
+
+            def a_pt(xd: float, tramo=tramo, factor=factor,
+                     izq=izq, fx=fx) -> float:
+                return izq + (xd - tramo[0]) * factor if factor else xd * fx
+
+            xs = sorted(
+                (a_pt(registros[i]["x"]), i)
+                for i, r in enumerate(registros)
+                if r["pagina"] == pagina and r["sistema"] == s
+                and r.get("x") is not None)
+            if len(xs) < 2:
+                continue
+
+            # Dónde caen los silencios de este sistema, en puntos: un
+            # descanso no lleva número y no debe parecer nota olvidada.
+            reposo = []
+            for d in descansos:
+                if d["pagina"] != pagina or d["sistema"] != s:
                     continue
-                tramo = (sistemas[s]["x_ini"], sistemas[s]["x_fin"])
-                factor = 0.0
-                if tramo[1] > tramo[0] and der > izq:
-                    f = (der - izq) / (tramo[1] - tramo[0])
-                    if 0.8 <= f / fx <= 1.25:
-                        factor = f
+                origen = (d["x_medida"] if modo == "medida"
+                          else d["x_sistema"] if modo == "sistema"
+                          else 0.0)
+                reposo.append(a_pt(origen + d["dx"] + MEDIA_CABEZA))
 
-                def a_pt(xd: float, tramo=tramo, factor=factor,
-                         izq=izq, fx=fx) -> float:
-                    return izq + (xd - tramo[0]) * factor if factor else xd * fx
+            cabezas = _cabezas(a, sup, inf, izq, der, escala_x, escala_y)
 
-                xs = sorted(
-                    (a_pt(registros[i]["x"]), i)
-                    for i, r in enumerate(registros)
-                    if r["pagina"] == pagina and r["sistema"] == s
-                    and r.get("x") is not None)
-                if len(xs) < 2:
+            # Caracteres que salen en las posiciones de nota del OMR (las
+            # de xs): sus cabezas y adornos. Cualquier blob que en el PDF
+            # cargue SOLO texto de otro tipo (silencios, cifras,
+            # alteraciones) es un falso positivo: una nota de verdad lleva
+            # al lado uno de estos signos. Se cuenta por posición de nota,
+            # no por detección: _cabezas devuelve pocas y dejaría el
+            # alfabeto vacío justo donde más falta hace.
+            cefalo = Counter()
+            for nx, _ in xs:
+                for gx, gy, run in glifos:
+                    if abs(gx - nx) <= 4 and sup - espacio <= gy <= inf + espacio:
+                        cefalo[run] += 1
+            cefalo = {r for r, n in cefalo.items() if n >= 2}
+            cefalo |= forma
+
+            # Antes de decidir qué nota falta, hay que poner las que ya
+            # tenemos donde de verdad están.
+            #
+            # Las coordenadas del OMR vienen de sumar anchos de compás y
+            # pueden estar corridas varios espacios. Comparar cabezas
+            # dibujadas contra coordenadas corridas hace que notas que SÍ
+            # tienen número parezcan olvidadas: se les añade otro y salen
+            # dos cifras pegadas sobre la misma nota. Y encima esos
+            # duplicados descuadran la cuenta que luego necesita el
+            # estampado para emparejar números y cabezas uno a uno, así
+            # que el desajuste original tampoco se corrige. Un fallo
+            # alimentando al otro.
+            #
+            # El desplazamiento se estima con las cabezas reconocidas por
+            # la fuente y el tamaño del glifo, que es lo único que no
+            # depende de dónde creamos que están las notas.
+            referencia = sorted(
+                gx for gx, gy, run in glifos
+                if run in forma and sup - 3.5 * espacio <= gy
+                <= inf + 3.5 * espacio)
+            # Solo la lista por fuente está completa: es todo lo que hay
+            # dibujado con el glifo de cabeza. La detección por imagen
+            # devuelve candidatos sueltos, así que sirve para estimar el
+            # corrimiento pero no para contar.
+            completa = bool(referencia)
+            if not referencia:
+                referencia = sorted(cx for cx, _cy, _a in cabezas)
+            corrimiento = _desplazamiento_comun(
+                [nx for nx, _ in xs], referencia, espacio)
+            if corrimiento:
+                xs = [(nx + corrimiento, i) for nx, i in xs]
+                # Los silencios salen del mismo MusicXML y arrastran el
+                # mismo desvío: sin corregirlos, el veto de "aquí hay un
+                # silencio" apunta al sitio equivocado.
+                reposo = [rx + corrimiento for rx in reposo]
+
+            # No puede haber más notas olvidadas que la diferencia entre
+            # las cabezas dibujadas y las notas leídas. Si hay tantas
+            # cabezas como notas, no falta ninguna por definición, y
+            # cualquier "hallazgo" es una nota que ya tiene su número
+            # con la coordenada corrida. Contar es más de fiar que
+            # comparar distancias cuando las distancias son el problema.
+            tope = None
+            if completa and len(referencia) >= len(xs):
+                tope = len(referencia) - len(xs)
+                if tope == 0:
                     continue
 
-                # Dónde caen los silencios de este sistema, en puntos: un
-                # descanso no lleva número y no debe parecer nota olvidada.
-                reposo = []
-                for d in descansos:
-                    if d["pagina"] != pagina or d["sistema"] != s:
+            # Cabezas que el OMR no leyó pero sí están dibujadas: glifos de
+            # cabeza que no caen sobre ninguna nota del MusicXML. En pasajes
+            # densos (notas con plica unida) la detección por imagen se
+            # pierde, pero el glifo de texto está siempre. Solo se usa si la
+            # partitura trae texto (alfabeto no vacío).
+            glifos_cab = []
+            if glifos and cefalo:
+                tol = max(3.5, 1.3 * espacio)
+                for gx, gy, run in glifos:
+                    if run not in cefalo:
                         continue
-                    origen = (d["x_medida"] if modo == "medida"
-                              else d["x_sistema"] if modo == "sistema"
-                              else 0.0)
-                    reposo.append(a_pt(origen + d["dx"] + MEDIA_CABEZA))
-
-                cabezas = _cabezas(a, sup, inf, izq, der, escala_x, escala_y)
-
-                # Caracteres que salen en las posiciones de nota del OMR (las
-                # de xs): sus cabezas y adornos. Cualquier blob que en el PDF
-                # cargue SOLO texto de otro tipo (silencios, cifras,
-                # alteraciones) es un falso positivo: una nota de verdad lleva
-                # al lado uno de estos signos. Se cuenta por posición de nota,
-                # no por detección: _cabezas devuelve pocas y dejaría el
-                # alfabeto vacío justo donde más falta hace.
-                cefalo = Counter()
-                for nx, _ in xs:
-                    for gx, gy, run in glifos:
-                        if abs(gx - nx) <= 4 and sup - espacio <= gy <= inf + espacio:
-                            cefalo[run] += 1
-                cefalo = {r for r, n in cefalo.items() if n >= 2}
-                cefalo |= forma
-
-                # Antes de decidir qué nota falta, hay que poner las que ya
-                # tenemos donde de verdad están.
-                #
-                # Las coordenadas del OMR vienen de sumar anchos de compás y
-                # pueden estar corridas varios espacios. Comparar cabezas
-                # dibujadas contra coordenadas corridas hace que notas que SÍ
-                # tienen número parezcan olvidadas: se les añade otro y salen
-                # dos cifras pegadas sobre la misma nota. Y encima esos
-                # duplicados descuadran la cuenta que luego necesita el
-                # estampado para emparejar números y cabezas uno a uno, así
-                # que el desajuste original tampoco se corrige. Un fallo
-                # alimentando al otro.
-                #
-                # El desplazamiento se estima con las cabezas reconocidas por
-                # la fuente y el tamaño del glifo, que es lo único que no
-                # depende de dónde creamos que están las notas.
-                referencia = sorted(
-                    gx for gx, gy, run in glifos
-                    if run in forma and sup - 3.5 * espacio <= gy
-                    <= inf + 3.5 * espacio)
-                # Solo la lista por fuente está completa: es todo lo que hay
-                # dibujado con el glifo de cabeza. La detección por imagen
-                # devuelve candidatos sueltos, así que sirve para estimar el
-                # corrimiento pero no para contar.
-                completa = bool(referencia)
-                if not referencia:
-                    referencia = sorted(cx for cx, _cy, _a in cabezas)
-                corrimiento = _desplazamiento_comun(
-                    [nx for nx, _ in xs], referencia, espacio)
-                if corrimiento:
-                    xs = [(nx + corrimiento, i) for nx, i in xs]
-                    # Los silencios salen del mismo MusicXML y arrastran el
-                    # mismo desvío: sin corregirlos, el veto de "aquí hay un
-                    # silencio" apunta al sitio equivocado.
-                    reposo = [rx + corrimiento for rx in reposo]
-
-                # No puede haber más notas olvidadas que la diferencia entre
-                # las cabezas dibujadas y las notas leídas. Si hay tantas
-                # cabezas como notas, no falta ninguna por definición, y
-                # cualquier "hallazgo" es una nota que ya tiene su número
-                # con la coordenada corrida. Contar es más de fiar que
-                # comparar distancias cuando las distancias son el problema.
-                tope = None
-                if completa and len(referencia) >= len(xs):
-                    tope = len(referencia) - len(xs)
-                    if tope == 0:
+                    # Una cabeza reconocida por forma puede ir varias líneas
+                    # por encima o debajo del pentagrama (notas con líneas
+                    # adicionales); las de alfabeto local van más ajustadas.
+                    margen = 3.5 * espacio if run in forma else 1.5 * espacio
+                    if not sup - margen <= gy <= inf + margen:
                         continue
-
-                # Cabezas que el OMR no leyó pero sí están dibujadas: glifos de
-                # cabeza que no caen sobre ninguna nota del MusicXML. En pasajes
-                # densos (notas con plica unida) la detección por imagen se
-                # pierde, pero el glifo de texto está siempre. Solo se usa si la
-                # partitura trae texto (alfabeto no vacío).
-                glifos_cab = []
-                if glifos and cefalo:
-                    tol = max(3.5, 1.3 * espacio)
-                    for gx, gy, run in glifos:
-                        if run not in cefalo:
-                            continue
-                        # Una cabeza reconocida por forma puede ir varias líneas
-                        # por encima o debajo del pentagrama (notas con líneas
-                        # adicionales); las de alfabeto local van más ajustadas.
-                        margen = 3.5 * espacio if run in forma else 1.5 * espacio
-                        if not sup - margen <= gy <= inf + margen:
-                            continue
-                        if any(abs(gx - nx) <= tol for nx, _ in xs):
-                            continue    # ya lleva número
-                        glifos_cab.append((gx, gy, 1.2 * espacio))
-                # Tinta con forma de cabeza, antes de que los glifos se
-                # coman los blobs que coinciden con ellos: es la prueba que
-                # se le pide a un glifo para poder inventar una nota.
-                blobs = [(c[0], c[1]) for c in cabezas]
-
-                # El glifo es prueba directa de una nota: si un blob de imagen
-                # cae justo encima, sobra (la plica o la barra lo desplazan y
-                # el blob acababa vetado, perdiendo la nota). Manda el glifo.
-                cabezas = [
-                    c for c in cabezas
-                    if not any(abs(c[0] - gx) <= 0.9 * espacio
-                               and abs(c[1] - gy) <= 1.0 * espacio
-                               for gx, gy, _ in glifos_cab)]
-                n_px = len(cabezas)
-                cabezas = cabezas + glifos_cab
-
-                # Los candidatos más lejanos de cualquier nota ya leída son
-                # los que más pinta tienen de ser notas olvidadas de verdad,
-                # así que si hay tope se gastan en ellos primero.
-                if tope is not None and xs:
-                    orden = sorted(
-                        range(len(cabezas)),
-                        key=lambda k: -min(abs(cabezas[k][0] - nx)
-                                           for nx, _ in xs))
-                    cabezas = [cabezas[k] for k in orden]
-                    n_px = sum(1 for k in orden if k < n_px)
-                por_sistema: List[float] = []
-
-                tramos = None
-                if solo_en is not None:
-                    # Mismo corrimiento que las notas: los tramos salen del
-                    # mismo MusicXML.
-                    corre = corrimiento or 0.0
-                    tramos = [(a_pt(c["x0"]) + corre - 0.5 * espacio,
-                               a_pt(c["x1"]) + corre + 0.5 * espacio)
-                              for c in solo_en
-                              if c["pagina"] == pagina and c["sistema"] == s]
-                    if not tramos:
-                        continue
-
-                for n, (cx, cy, ancho) in enumerate(cabezas):
-                    de_glifo = n >= n_px
-                    if tramos is not None and not any(
-                            x0 <= cx <= x1
-                            for x0, x1 in tramos):
-                        continue
-                    # En columna (clave, puntos de repetición...) no es nota:
-                    # dos cabezas de verdad nunca quedan tan pegadas en x.
-                    if not de_glifo and any(abs(cx - ox) < 0.6 * espacio
-                                            and abs(cy - oy) > 0.8 * espacio
-                                            for m, (ox, oy, _) in enumerate(cabezas)
-                                            if m != n):
-                        continue
-                    if any(abs(cx - nx) < 0.8 * espacio for nx, _ in xs):
+                    if any(abs(gx - nx) <= tol for nx, _ in xs):
                         continue    # ya lleva número
-                    # Donde el OMR leyó un silencio no hay nota, venga el
-                    # candidato de un blob de imagen o de un glifo. Antes
-                    # esto solo se comprobaba para los blobs, y los glifos
-                    # se colaban enteros.
-                    # Salvo que ahí esté dibujado el glifo de cabeza: un
-                    # silencio se dibuja con su propio glifo, así que una
-                    # cabeza en ese sitio es una nota que el OMR leyó como
-                    # silencio (1578: blancas leídas como corcheas de
-                    # silencio). El silencio es el error, no la cabeza.
-                    if any(abs(cx - rx) < 0.8 * espacio for rx in reposo) \
-                            and not any(
-                                run in forma
-                                and abs(gx - cx) <= 0.5 * espacio
-                                and abs(gy - cy) <= 0.5 * espacio
-                                for gx, gy, run in glifos):
-                        continue    # hay un silencio ahí: no es una nota
-                    # Para INVENTAR una nota no basta con el glifo: tiene
-                    # que haber también tinta con forma de cabeza. Un "3"
-                    # de tresillo es un glifo de la fuente musical del
-                    # tamaño de una cabeza, pero dibujado es un trazo fino
-                    # y la detección por imagen no lo confunde.
-                    if de_glifo and blobs and tramos is None and not any(
-                            abs(cx - bx) <= 1.0 * espacio
-                            and abs(cy - by) <= 1.2 * espacio
-                            for bx, by in blobs):
+                    glifos_cab.append((gx, gy, 1.2 * espacio))
+            # Tinta con forma de cabeza, antes de que los glifos se
+            # coman los blobs que coinciden con ellos: es la prueba que
+            # se le pide a un glifo para poder inventar una nota.
+            blobs = [(c[0], c[1]) for c in cabezas]
+
+            # El glifo es prueba directa de una nota: si un blob de imagen
+            # cae justo encima, sobra (la plica o la barra lo desplazan y
+            # el blob acababa vetado, perdiendo la nota). Manda el glifo.
+            cabezas = [
+                c for c in cabezas
+                if not any(abs(c[0] - gx) <= 0.9 * espacio
+                           and abs(c[1] - gy) <= 1.0 * espacio
+                           for gx, gy, _ in glifos_cab)]
+            n_px = len(cabezas)
+            cabezas = cabezas + glifos_cab
+
+            # Los candidatos más lejanos de cualquier nota ya leída son
+            # los que más pinta tienen de ser notas olvidadas de verdad,
+            # así que si hay tope se gastan en ellos primero.
+            if tope is not None and xs:
+                orden = sorted(
+                    range(len(cabezas)),
+                    key=lambda k: -min(abs(cabezas[k][0] - nx)
+                                       for nx, _ in xs))
+                cabezas = [cabezas[k] for k in orden]
+                n_px = sum(1 for k in orden if k < n_px)
+            por_sistema: List[float] = []
+
+            tramos = None
+            if solo_en is not None:
+                # Mismo corrimiento que las notas: los tramos salen del
+                # mismo MusicXML.
+                corre = corrimiento or 0.0
+                tramos = [(a_pt(c["x0"]) + corre - 0.5 * espacio,
+                           a_pt(c["x1"]) + corre + 0.5 * espacio)
+                          for c in solo_en
+                          if c["pagina"] == pagina and c["sistema"] == s]
+                if not tramos:
+                    continue
+
+            for n, (cx, cy, ancho) in enumerate(cabezas):
+                de_glifo = n >= n_px
+                if tramos is not None and not any(
+                        x0 <= cx <= x1
+                        for x0, x1 in tramos):
+                    continue
+                # En columna (clave, puntos de repetición...) no es nota:
+                # dos cabezas de verdad nunca quedan tan pegadas en x.
+                if not de_glifo and any(abs(cx - ox) < 0.6 * espacio
+                                        and abs(cy - oy) > 0.8 * espacio
+                                        for m, (ox, oy, _) in enumerate(cabezas)
+                                        if m != n):
+                    continue
+                if any(abs(cx - nx) < 0.8 * espacio for nx, _ in xs):
+                    continue    # ya lleva número
+                # Donde el OMR leyó un silencio no hay nota, venga el
+                # candidato de un blob de imagen o de un glifo. Antes
+                # esto solo se comprobaba para los blobs, y los glifos
+                # se colaban enteros.
+                # Salvo que ahí esté dibujado el glifo de cabeza: un
+                # silencio se dibuja con su propio glifo, así que una
+                # cabeza en ese sitio es una nota que el OMR leyó como
+                # silencio (1578: blancas leídas como corcheas de
+                # silencio). El silencio es el error, no la cabeza.
+                if any(abs(cx - rx) < 0.8 * espacio for rx in reposo) \
+                        and not any(
+                            run in forma
+                            and abs(gx - cx) <= 0.5 * espacio
+                            and abs(gy - cy) <= 0.5 * espacio
+                            for gx, gy, run in glifos):
+                    continue    # hay un silencio ahí: no es una nota
+                # Para INVENTAR una nota no basta con el glifo: tiene
+                # que haber también tinta con forma de cabeza. Un "3"
+                # de tresillo es un glifo de la fuente musical del
+                # tamaño de una cabeza, pero dibujado es un trazo fino
+                # y la detección por imagen no lo confunde.
+                if de_glifo and blobs and tramos is None and not any(
+                        abs(cx - bx) <= 1.0 * espacio
+                        and abs(cy - by) <= 1.2 * espacio
+                        for bx, by in blobs):
+                    continue
+                # Si hay texto en la imagen, el blob tiene que llevar al
+                # lado un glifo de cabeza; si solo hay silencio/cifra es
+                # tinta de esas y no una nota olvidada.
+                if not de_glifo:
+                    vecinos = [run for gx, gy, run in glifos
+                               if abs(gx - cx) <= 4 and abs(gy - cy) <= 4]
+                    if vecinos and cefalo and not (set(vecinos) & cefalo):
                         continue
-                    # Si hay texto en la imagen, el blob tiene que llevar al
-                    # lado un glifo de cabeza; si solo hay silencio/cifra es
-                    # tinta de esas y no una nota olvidada.
-                    if not de_glifo:
-                        vecinos = [run for gx, gy, run in glifos
-                                   if abs(gx - cx) <= 4 and abs(gy - cy) <= 4]
-                        if vecinos and cefalo and not (set(vecinos) & cefalo):
-                            continue
-                    b = next((t for t in range(len(xs) - 1)
-                              if xs[t][0] < cx < xs[t + 1][0]), None)
-                    if b is not None:
-                        (xa, ia), (xb, ib) = xs[b], xs[b + 1]
-                        frac = min(max((cx - xa) / (xb - xa), 0.0), 1.0)
-                        ra, rb = registros[ia], registros[ib]
-                        offset = (ra["offset"]
-                                  + (rb["offset"] - ra["offset"]) * frac)
-                        dur = ra["duracion"] + (
-                            (rb["duracion"] - ra["duracion"]) * frac)
-                        ancla = ib
-                    elif cx > xs[-1][0]:
-                        # Tras el último número: nota final del sistema que
-                        # el OMR no leyó (zonas sin número en los bordes).
-                        if not de_glifo and cx >= der - 0.35 * espacio:
-                            continue    # barra final o puntos de repetición
-                        ancla = xs[-1][1] + 1
-                        ra = rb = registros[xs[-1][1]]
-                        offset = ra["offset"] + ra["duracion"]
-                        dur = ra["duracion"]
-                    elif (ancho >= 0.75 * espacio and cx <= xs[0][0]
-                          and cx > izq + 1.2 * espacio):
-                        # Antes del primer número; ancho de cabeza para no
-                        # confundir con la bemol de la armadura (más estrecha).
-                        ancla = xs[0][1]
-                        ra = rb = registros[ancla]
-                        offset = max(ra["offset"] - ra["duracion"], 0.0)
-                        dur = ra["duracion"]
-                    else:
-                        continue    # sin vecinos que la enmarquen: mejor no
-                    midi = _midi_en_clave(cy, sup, inf,
-                                          rb.get("clave", CLAVE_POR_DEFECTO),
-                                          rb.get("fifths", 0))
-                    if midi is None:
+                b = next((t for t in range(len(xs) - 1)
+                          if xs[t][0] < cx < xs[t + 1][0]), None)
+                if b is not None:
+                    (xa, ia), (xb, ib) = xs[b], xs[b + 1]
+                    frac = min(max((cx - xa) / (xb - xa), 0.0), 1.0)
+                    ra, rb = registros[ia], registros[ib]
+                    offset = (ra["offset"]
+                              + (rb["offset"] - ra["offset"]) * frac)
+                    dur = ra["duracion"] + (
+                        (rb["duracion"] - ra["duracion"]) * frac)
+                    ancla = ib
+                elif cx > xs[-1][0]:
+                    # Tras el último número: nota final del sistema que
+                    # el OMR no leyó (zonas sin número en los bordes).
+                    if not de_glifo and cx >= der - 0.35 * espacio:
+                        continue    # barra final o puntos de repetición
+                    ancla = xs[-1][1] + 1
+                    ra = rb = registros[xs[-1][1]]
+                    offset = ra["offset"] + ra["duracion"]
+                    dur = ra["duracion"]
+                elif (ancho >= 0.75 * espacio and cx <= xs[0][0]
+                      and cx > izq + 1.2 * espacio):
+                    # Antes del primer número; ancho de cabeza para no
+                    # confundir con la bemol de la armadura (más estrecha).
+                    ancla = xs[0][1]
+                    ra = rb = registros[ancla]
+                    offset = max(ra["offset"] - ra["duracion"], 0.0)
+                    dur = ra["duracion"]
+                else:
+                    continue    # sin vecinos que la enmarquen: mejor no
+                midi = _midi_en_clave(cy, sup, inf,
+                                      rb.get("clave", CLAVE_POR_DEFECTO),
+                                      rb.get("fifths", 0))
+                if midi is None:
+                    continue
+                midi += semitonos
+                x = tramo[0] + (cx - izq) / factor if factor else cx / fx
+                if tope is not None:
+                    if len(por_sistema) >= tope:
                         continue
-                    midi += semitonos
-                    x = tramo[0] + (cx - izq) / factor if factor else cx / fx
-                    if tope is not None:
-                        if len(por_sistema) >= tope:
-                            continue
-                        por_sistema.append(cx)
-                    salida.append((ancla, {
-                        "midi": midi,
-                        "midi_escrito": midi - semitonos,
-                        "clave": rb.get("clave", CLAVE_POR_DEFECTO),
-                        "offset": offset,
-                        "duracion": dur,
-                        "pagina": pagina,
-                        "dx": x - rb["x_medida"] - MEDIA_CABEZA,
-                        "x_medida": rb["x_medida"],
-                        "x_sistema": rb["x_sistema"],
-                        "sistema": s,
-                        "y": sistemas[s]["y_numeros"],
-                        "x": x,
-                        "estimada": True,
-                    }))
-            # Fin del bucle de sistemas de esta página.
-    finally:
-        doc.close()
+                    por_sistema.append(cx)
+                salida.append((ancla, {
+                    "midi": midi,
+                    "midi_escrito": midi - semitonos,
+                    "clave": rb.get("clave", CLAVE_POR_DEFECTO),
+                    "offset": offset,
+                    "duracion": dur,
+                    "pagina": pagina,
+                    "dx": x - rb["x_medida"] - MEDIA_CABEZA,
+                    "x_medida": rb["x_medida"],
+                    "x_sistema": rb["x_sistema"],
+                    "sistema": s,
+                    "y": sistemas[s]["y_numeros"],
+                    "x": x,
+                    "estimada": True,
+                }))
+        # Fin del bucle de sistemas de esta página.
 
     # Demasiadas "notas" para ser verdad: no confiamos en la detección y no
     # tocamos nada (las lecturas normales siguen intactas).
